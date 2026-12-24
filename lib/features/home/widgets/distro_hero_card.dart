@@ -121,17 +121,25 @@ class DistroHeroCard extends StatelessWidget {
                             controller.installArchGnome();
                           }
                         },
-                  icon: Icon(
-                    snapshot.distroInstalled
-                        ? (running
-                            ? Icons.stop_rounded
-                            : Icons.play_arrow_rounded)
-                        : Icons.download_rounded,
-                  ),
+                  icon: installing
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Icon(
+                          snapshot.distroInstalled
+                              ? (running
+                                  ? Icons.stop_rounded
+                                  : Icons.play_arrow_rounded)
+                              : Icons.download_rounded,
+                        ),
                   label: Text(
-                    snapshot.distroInstalled
-                        ? (running ? 'Stop Session' : 'Start Session')
-                        : 'Install Arch + GNOME',
+                    installing
+                        ? 'Installing...'
+                        : snapshot.distroInstalled
+                            ? (running ? 'Stop Session' : 'Start Session')
+                            : 'Install Arch + GNOME',
                   ),
                 ),
               ),

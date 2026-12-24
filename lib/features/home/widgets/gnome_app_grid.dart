@@ -32,12 +32,12 @@ class GnomeAppGrid extends StatelessWidget {
       itemBuilder: (context, index) {
         final app = apps[index];
         return Opacity(
-          opacity: enabled ? 1.0 : 0.45,
+          opacity: enabled ? 1.0 : 0.72,
           child: Material(
             color: scheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(20),
             child: InkWell(
-              borderRadius: BorderRadius.circular(22),
+              borderRadius: BorderRadius.circular(20),
               onTap: enabled
                   ? () {
                       HapticFeedback.lightImpact();
@@ -45,19 +45,21 @@ class GnomeAppGrid extends StatelessWidget {
                     }
                   : null,
               child: Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(22),
+                  borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: scheme.outlineVariant.withValues(alpha: 0.4),
+                    color: scheme.brightness == Brightness.dark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : scheme.outlineVariant.withValues(alpha: 0.45),
                   ),
                 ),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Container(
-                      width: 46,
-                      height: 46,
+                      width: 44,
+                      height: 44,
                       decoration: BoxDecoration(
                         color: scheme.secondaryContainer.withValues(alpha: 0.7),
                         borderRadius: BorderRadius.circular(14),
@@ -65,7 +67,7 @@ class GnomeAppGrid extends StatelessWidget {
                       child: Icon(
                         app.icon,
                         color: scheme.onSecondaryContainer,
-                        size: 24,
+                        size: 22,
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -73,8 +75,9 @@ class GnomeAppGrid extends StatelessWidget {
                       app.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
                             fontWeight: FontWeight.w600,
+                            fontSize: 13,
                           ),
                     ),
                     const SizedBox(height: 2),
@@ -84,6 +87,7 @@ class GnomeAppGrid extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
                             color: scheme.onSurfaceVariant,
+                            fontSize: 11,
                           ),
                     ),
                   ],

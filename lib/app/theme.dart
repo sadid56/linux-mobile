@@ -82,6 +82,11 @@ class AppTheme {
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       ),
       chipTheme: ChipThemeData(
+        side: BorderSide(
+          color: scheme.brightness == Brightness.dark
+              ? Colors.white.withValues(alpha: 0.1)
+              : scheme.outlineVariant.withValues(alpha: 0.45),
+        ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
         ),

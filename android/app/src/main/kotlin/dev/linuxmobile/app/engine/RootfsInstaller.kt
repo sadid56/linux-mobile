@@ -27,7 +27,8 @@ class RootfsInstaller(
         }
 
         val targetDir = distroDir(distroId)
-        val archiveFile = File(context.cacheDir, "$distroId-rootfs.tar.gz")
+        val downloadsDir = File(context.filesDir, "downloads").apply { mkdirs() }
+        val archiveFile = File(downloadsDir, "$distroId-rootfs.tar.gz")
 
         if (targetDir.exists()) {
             targetDir.deleteRecursively()
