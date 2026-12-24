@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/distro_profile.dart';
 import '../../core/models/linux_app.dart';

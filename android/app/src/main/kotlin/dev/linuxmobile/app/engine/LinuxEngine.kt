@@ -21,11 +21,15 @@ import java.net.URL
 import java.util.concurrent.Executors
 import org.json.JSONObject
 
-class LinuxEngine(private val context: Context) {
+class LinuxEngine private constructor(private val context: Context) {
 
     private val executor = Executors.newCachedThreadPool()
     private val builder = ProotCommandBuilder(context)
-    private val installer = RootfsInstaller(context, builder)
+    private val installer = RootfsInstaller(context, builder) { stage, value, message ->
+        installStage = stage
+        installProgress = value
+        installMessage = message
+    }
 
     @Volatile
     private var wmProcess: Process? = null
@@ -36,13 +40,28 @@ class LinuxEngine(private val context: Context) {
     @Volatile
     private var installInProgress: Boolean = false
 
+    @Volatile
+    private var installStage: String? = null
+
+    @Volatile
+    private var installProgress: Double = 0.0
+
+    @Volatile
+    private var installMessage: String? = null
+
     fun snapshot(distroId: String): Map<String, Any?> {
         val missing = builder.missingBinaries()
+        val inProgress = installInProgress
         return mapOf(
             "binariesReady" to missing.isEmpty(),
             "missingBinaries" to missing,
             "x11Installed" to isPackageInstalled(TERMUX_X11_PACKAGE),
             "distroInstalled" to installer.isInstalled(distroId),
+            "installInProgress" to inProgress,
+            "installResumable" to installer.hasPartialInstall(distroId),
+            "installStage" to if (inProgress) installStage else null,
+            "installProgress" to if (inProgress) installProgress else 0.0,
+            "installMessage" to if (inProgress) installMessage else null,
             "sessionRunning" to isSessionRunning(),
             "activeAppName" to activeAppName,
             "archAbi" to (Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a"),
@@ -68,19 +87,26 @@ class LinuxEngine(private val context: Context) {
             }
             installInProgress = true
         }
+        installStage = "downloading"
+        installProgress = 0.0
+        installMessage = "Preparing Arch Linux ARM installation..."
         startForegroundService("Installing Arch Linux + GNOME...")
         executor.execute {
+            var outcome: Result<Unit> = Result.success(Unit)
             try {
                 installer.install(distroId, rootfsUrl, bootstrapScript)
-                if (!isSessionRunning()) stopForegroundService()
-                onComplete(Result.success(Unit))
             } catch (t: Throwable) {
                 LogBus.progress("error", 0.0, t.message ?: "Install error")
-                if (!isSessionRunning()) stopForegroundService()
-                onComplete(Result.failure(t))
+                outcome = Result.failure(t)
             } finally {
+                if (!isSessionRunning()) stopForegroundService()
                 installInProgress = false
+                installStage = null
+                installProgress = 0.0
+                installMessage = null
+                LogBus.stateChanged()
             }
+            onComplete(outcome)
         }
     }
 
@@ -464,6 +490,15 @@ class LinuxEngine(private val context: Context) {
     }
 
     companion object {
+        @Volatile
+        private var instance: LinuxEngine? = null
+
+        fun getInstance(context: Context): LinuxEngine {
+            return instance ?: synchronized(this) {
+                instance ?: LinuxEngine(context.applicationContext).also { instance = it }
+            }
+        }
+
         private const val TERMUX_X11_PACKAGE = "com.termux.x11"
         private const val TERMUX_X11_CHANGE_PREF = "com.termux.x11.CHANGE_PREFERENCE"
         private const val TERMUX_X11_RELEASES_URL =

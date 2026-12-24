@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/models/runtime_state.dart';
@@ -20,9 +20,8 @@ class DistroHeroCard extends StatelessWidget {
     final profile = controller.activeProfile;
     final snapshot = controller.snapshot;
     final running = snapshot.sessionRunning;
-    final installing = controller.busy &&
-        controller.installState != DistroInstallState.ready &&
-        !snapshot.distroInstalled;
+    final installing = controller.isInstalling;
+    final resumable = snapshot.installResumable && !snapshot.distroInstalled;
 
     return Container(
       decoration: BoxDecoration(
@@ -72,9 +71,11 @@ class DistroHeroCard extends StatelessWidget {
                     Text(
                       running
                           ? 'Session running'
-                          : (!snapshot.x11Installed
-                              ? 'Install Termux:X11 to display apps'
-                              : profile.tagline),
+                          : (resumable
+                              ? 'Install interrupted — resume to continue'
+                              : (!snapshot.x11Installed
+                                  ? 'Install Termux:X11 to display apps'
+                                  : profile.tagline)),
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                             color: running
                                 ? scheme.primary
@@ -157,7 +158,7 @@ class DistroHeroCard extends StatelessWidget {
             children: [
               Expanded(
                 child: FilledButton.icon(
-                  onPressed: controller.busy
+                  onPressed: controller.busy || installing
                       ? null
                       : () {
                           HapticFeedback.mediumImpact();
@@ -190,7 +191,9 @@ class DistroHeroCard extends StatelessWidget {
                           }
                         : snapshot.distroInstalled
                             ? (running ? 'Stop Session' : 'Start Session')
-                            : 'Install Arch + GNOME',
+                            : (resumable
+                                ? 'Resume Install'
+                                : 'Install Arch + GNOME'),
                   ),
                 ),
               ),

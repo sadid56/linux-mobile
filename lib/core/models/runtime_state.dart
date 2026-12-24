@@ -13,6 +13,11 @@ class RuntimeSnapshot {
     this.missingBinaries = const <String>[],
     this.x11Installed = false,
     this.distroInstalled = false,
+    this.installInProgress = false,
+    this.installResumable = false,
+    this.installStage,
+    this.installProgress = 0,
+    this.installMessage,
     this.sessionRunning = false,
     this.activeAppName,
     this.archAbi = 'arm64-v8a',
@@ -22,6 +27,11 @@ class RuntimeSnapshot {
   final List<String> missingBinaries;
   final bool x11Installed;
   final bool distroInstalled;
+  final bool installInProgress;
+  final bool installResumable;
+  final String? installStage;
+  final double installProgress;
+  final String? installMessage;
   final bool sessionRunning;
   final String? activeAppName;
   final String archAbi;
@@ -35,6 +45,11 @@ class RuntimeSnapshot {
       missingBinaries: missing,
       x11Installed: map['x11Installed'] == true,
       distroInstalled: map['distroInstalled'] == true,
+      installInProgress: map['installInProgress'] == true,
+      installResumable: map['installResumable'] == true,
+      installStage: map['installStage'] as String?,
+      installProgress: (map['installProgress'] as num?)?.toDouble() ?? 0,
+      installMessage: map['installMessage'] as String?,
       sessionRunning: map['sessionRunning'] == true,
       activeAppName: map['activeAppName'] as String?,
       archAbi: (map['archAbi'] as String?) ?? 'arm64-v8a',

@@ -1,6 +1,7 @@
 package dev.linuxmobile.app.engine
 
 import android.content.Context
+import android.net.ConnectivityManager
 import dev.linuxmobile.app.service.LinuxSessionService
 import java.io.BufferedInputStream
 import java.io.BufferedReader
@@ -13,11 +14,13 @@ import java.net.URL
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONObject
 
 class RootfsInstaller(
     private val context: Context,
     private val builder: ProotCommandBuilder,
+    private val onProgress: ((String, Double, String) -> Unit)? = null,
 ) {
 
     fun distroDir(distroId: String): File = File(context.filesDir, "distros/$distroId")
@@ -25,6 +28,17 @@ class RootfsInstaller(
     fun markerFile(distroId: String): File = File(distroDir(distroId), ".installed")
 
     fun isInstalled(distroId: String): Boolean = markerFile(distroId).exists()
+
+    fun hasPartialInstall(distroId: String): Boolean {
+        if (isInstalled(distroId)) return false
+        val downloadsDir = File(context.filesDir, "downloads")
+        val archive = File(downloadsDir, "$distroId-rootfs.tar.gz")
+        val part = File(downloadsDir, "$distroId-rootfs.tar.gz.part")
+        val dir = distroDir(distroId)
+        return archive.exists() ||
+            part.exists() ||
+            (dir.exists() && dir.listFiles()?.isNotEmpty() == true)
+    }
 
     fun install(distroId: String, rootfsUrl: String, bootstrapScript: String) {
         if (isInstalled(distroId)) {
@@ -338,6 +352,7 @@ class RootfsInstaller(
     }
 
     private fun reportProgress(stage: String, value: Double, message: String) {
+        onProgress?.invoke(stage, value, message)
         LogBus.progress(stage, value, message)
         LinuxSessionService.updateStatus(context, message)
     }
@@ -365,7 +380,26 @@ class RootfsInstaller(
         if (resolvFile.exists() || java.nio.file.Files.isSymbolicLink(resolvFile.toPath())) {
             resolvFile.delete()
         }
-        resolvFile.writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n")
+        val dnsServers = mutableListOf<String>()
+        try {
+            val connectivity = context.getSystemService(ConnectivityManager::class.java)
+            val activeNetwork = connectivity?.activeNetwork
+            val linkProperties = if (activeNetwork != null) {
+                connectivity.getLinkProperties(activeNetwork)
+            } else {
+                null
+            }
+            linkProperties?.dnsServers?.forEach { address ->
+                val host = address.hostAddress
+                if (!host.isNullOrBlank() && !host.contains('%')) {
+                    dnsServers.add(host)
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        dnsServers.addAll(listOf("1.1.1.1", "8.8.8.8"))
+        val nameservers = dnsServers.distinct().joinToString("\n") { "nameserver $it" }
+        resolvFile.writeText("$nameservers\n")
 
         val hostsFile = File(etcDir, "hosts")
         if (hostsFile.exists() || java.nio.file.Files.isSymbolicLink(hostsFile.toPath())) {
@@ -397,7 +431,7 @@ class RootfsInstaller(
             LogBus.log(
                 "Selected mirror: ${best.host} (${best.speedKbps} KB/s, ${best.latencyMs} ms)",
             )
-            ranked.take(5).forEach { mirror ->
+            ranked.take(10).forEach { mirror ->
                 LogBus.log("  ${mirror.host} — ${mirror.speedKbps} KB/s, ${mirror.latencyMs} ms")
                 lines.add("Server = http://${mirror.host}/\$arch/\$repo")
             }
@@ -476,7 +510,7 @@ class RootfsInstaller(
                 readTimeout = 5_000
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", "LinuxMobile/1.0")
-                setRequestProperty("Range", "bytes=0-65535")
+                setRequestProperty("Range", "bytes=0-524287")
             }
             try {
                 val code = connection.responseCode
@@ -484,7 +518,7 @@ class RootfsInstaller(
                 var bytesRead = 0L
                 connection.inputStream.use { input ->
                     val buffer = ByteArray(16 * 1024)
-                    while (bytesRead < 64 * 1024) {
+                    while (bytesRead < 512 * 1024) {
                         val read = input.read(buffer)
                         if (read <= 0) break
                         bytesRead += read
@@ -518,7 +552,11 @@ class RootfsInstaller(
         )
         val process = pb.start()
         val startTimeMs = System.currentTimeMillis()
+        val lastOutputMs = AtomicLong(System.currentTimeMillis())
         val heartbeat = Thread {
+            var lastBytes = 0L
+            var lastByteChangeMs = System.currentTimeMillis()
+            var lastSilenceLog = 0L
             while (process.isAlive) {
                 try {
                     Thread.sleep(1000)
@@ -526,19 +564,77 @@ class RootfsInstaller(
                     break
                 }
                 if (!process.isAlive) break
-                val elapsed = ((System.currentTimeMillis() - startTimeMs) / 1000L)
-                    .coerceAtLeast(0L)
-                reportProgress(
-                    "bootstrapping",
-                    BOOTSTRAP_PROGRESS,
-                    "Setting up GNOME Mobile apps... ${formatDuration(elapsed)} elapsed",
-                )
+                val now = System.currentTimeMillis()
+                val elapsed = ((now - startTimeMs) / 1000L).coerceAtLeast(0L)
+                val bytes = bootstrapDownloadedBytes(targetDir)
+                if (bytes != lastBytes) {
+                    lastBytes = bytes
+                    lastByteChangeMs = now
+                }
+                val lastActivityMs = maxOf(lastOutputMs.get(), lastByteChangeMs)
+                val silentSec = ((now - lastActivityMs) / 1000L).coerceAtLeast(0L)
+                val downloadedMb = bytes / (1024.0 * 1024.0)
+                val base = "Setting up GNOME Mobile apps... ${formatDuration(elapsed)} elapsed"
+                val message = if (silentSec >= 10L) {
+                    String.format(
+                        java.util.Locale.US,
+                        "%s · %.1f MB downloaded · waiting for mirror %ds",
+                        base,
+                        downloadedMb,
+                        silentSec,
+                    )
+                } else {
+                    String.format(
+                        java.util.Locale.US,
+                        "%s · %.1f MB downloaded",
+                        base,
+                        downloadedMb,
+                    )
+                }
+                reportProgress("bootstrapping", BOOTSTRAP_PROGRESS, message)
+                if (silentSec >= 20L && now - lastSilenceLog >= 15_000L) {
+                    lastSilenceLog = now
+                    LogBus.log(
+                        String.format(
+                            java.util.Locale.US,
+                            "[bootstrap] no activity for %ds · %.1f MB downloaded — mirror may be slow or blocked",
+                            silentSec,
+                            downloadedMb,
+                        ),
+                    )
+                }
             }
         }
         heartbeat.isDaemon = true
         heartbeat.start()
-        BufferedReader(InputStreamReader(process.inputStream)).useLines { lines ->
-            lines.forEach { LogBus.log(it) }
+
+        val line = StringBuilder()
+        var lastCarriageLog = 0L
+        InputStreamReader(process.inputStream).use { reader ->
+            val buffer = CharArray(1024)
+            while (true) {
+                val read = reader.read(buffer)
+                if (read < 0) break
+                lastOutputMs.set(System.currentTimeMillis())
+                for (i in 0 until read) {
+                    val ch = buffer[i]
+                    if (ch == '\n' || ch == '\r') {
+                        if (line.isNotEmpty()) {
+                            val text = line.toString().trim()
+                            line.setLength(0)
+                            if (text.isNotEmpty()) {
+                                val now = System.currentTimeMillis()
+                                if (ch == '\n' || now - lastCarriageLog >= 400L) {
+                                    lastCarriageLog = now
+                                    LogBus.log(text)
+                                }
+                            }
+                        }
+                    } else {
+                        line.append(ch)
+                    }
+                }
+            }
         }
         val exitCode = process.waitFor()
         heartbeat.interrupt()
@@ -546,6 +642,18 @@ class RootfsInstaller(
         if (exitCode != 0) {
             throw IllegalStateException("Arch bootstrap exited with code $exitCode")
         }
+    }
+
+    private fun bootstrapDownloadedBytes(targetDir: File): Long {
+        var total = 0L
+        val syncDir = File(targetDir, "var/lib/pacman/sync")
+        val cacheDir = File(targetDir, "var/cache/pacman/pkg")
+        for (dir in listOf(syncDir, cacheDir)) {
+            dir.listFiles()?.forEach { file ->
+                if (file.isFile) total += file.length()
+            }
+        }
+        return total
     }
 
     companion object {

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -34,6 +34,23 @@ class LinuxController extends ChangeNotifier {
 
   bool get isReady =>
       snapshot.distroInstalled && installState == DistroInstallState.ready;
+
+  bool get isInstalling =>
+      snapshot.installInProgress ||
+      installState == DistroInstallState.downloading ||
+      installState == DistroInstallState.extracting ||
+      installState == DistroInstallState.bootstrapping;
+
+  DistroInstallState _stateForStage(String? stage) {
+    return switch (stage) {
+      'downloading' => DistroInstallState.downloading,
+      'extracting' => DistroInstallState.extracting,
+      'bootstrapping' => DistroInstallState.bootstrapping,
+      'ready' => DistroInstallState.ready,
+      'error' => DistroInstallState.error,
+      _ => DistroInstallState.downloading,
+    };
+  }
 
   Future<void> initialize() async {
     await _loadPrefs();
@@ -93,7 +110,22 @@ class LinuxController extends ChangeNotifier {
         statusMessage = snapshot.sessionRunning
             ? 'Arch + GNOME Mobile running'
             : 'Arch + GNOME Mobile installed';
-      } else if (installState == DistroInstallState.ready) {
+      } else if (snapshot.installInProgress) {
+        installState = _stateForStage(snapshot.installStage);
+        progress = snapshot.installProgress;
+        statusMessage = snapshot.installMessage ??
+            'Installing Arch Linux + GNOME Mobile...';
+      } else if (snapshot.installResumable) {
+        if (installState == DistroInstallState.ready) {
+          installState = DistroInstallState.notInstalled;
+        }
+        if (installState != DistroInstallState.error) {
+          statusMessage = 'Install interrupted — tap Resume Install';
+        }
+      } else if (installState == DistroInstallState.ready ||
+          installState == DistroInstallState.downloading ||
+          installState == DistroInstallState.extracting ||
+          installState == DistroInstallState.bootstrapping) {
         installState = DistroInstallState.notInstalled;
         statusMessage = 'Ready to set up Arch Linux + GNOME Mobile';
       }
@@ -107,7 +139,7 @@ class LinuxController extends ChangeNotifier {
   }
 
   Future<void> installArchGnome() async {
-    if (busy) return;
+    if (busy || isInstalling) return;
     if (snapshot.distroInstalled || installState == DistroInstallState.ready) {
       await refreshStatus();
       return;

@@ -49,7 +49,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        engine = LinuxEngine(applicationContext)
+        engine = LinuxEngine.getInstance(applicationContext)
 
         EventChannel(
             flutterEngine.dartExecutor.binaryMessenger,

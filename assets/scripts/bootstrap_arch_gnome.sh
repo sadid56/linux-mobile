@@ -18,24 +18,40 @@ fi
 pacman-key --init
 pacman-key --populate archlinuxarm
 
-pacman -Syu --noconfirm --needed \
-  dbus \
-  openbox \
-  xorg-xsetroot \
-  noto-fonts \
-  ttf-dejavu \
-  adwaita-icon-theme \
-  xdg-utils \
-  mesa \
-  vulkan-swrast \
-  pulseaudio \
-  nautilus \
-  gnome-console \
-  gnome-text-editor \
-  epiphany \
-  loupe \
-  gnome-calculator \
-  sudo
+install_packages() {
+  pacman -Syu --noconfirm --needed \
+    dbus \
+    openbox \
+    xorg-xsetroot \
+    noto-fonts \
+    ttf-dejavu \
+    adwaita-icon-theme \
+    xdg-utils \
+    mesa \
+    vulkan-swrast \
+    pulseaudio \
+    nautilus \
+    gnome-console \
+    gnome-text-editor \
+    epiphany \
+    loupe \
+    gnome-calculator \
+    sudo
+}
+
+attempt=1
+while true; do
+  if install_packages; then
+    break
+  fi
+  if [ "$attempt" -ge 3 ]; then
+    echo "pacman failed after 3 attempts"
+    exit 1
+  fi
+  echo "pacman failed (attempt $attempt), retrying..."
+  attempt=$((attempt + 1))
+  sleep 3
+done
 
 if ! getent group mobile >/dev/null 2>&1; then
   groupadd -g 1050 mobile
