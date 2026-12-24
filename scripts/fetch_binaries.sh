@@ -46,6 +46,7 @@ download_pkg() {
 
 download_pkg "proot"
 download_pkg "libtalloc"
+download_pkg "libandroid-shmem"
 download_pkg "busybox"
 
 cp "$WORK_DIR/proot/data/data/com.termux/files/usr/bin/proot" "$DEST_DIR/libproot.so"
@@ -57,6 +58,9 @@ fi
 
 TALLOC_SO="$(find "$WORK_DIR/libtalloc" -name 'libtalloc.so*' -type f | head -n 1)"
 cp "$TALLOC_SO" "$DEST_DIR/libtalloc.so"
+
+SHMEM_SO="$(find "$WORK_DIR/libandroid-shmem" -name 'libandroid-shmem.so*' -type f | head -n 1)"
+cp "$SHMEM_SO" "$DEST_DIR/libandroid-shmem.so"
 
 cp "$WORK_DIR/busybox/data/data/com.termux/files/usr/bin/busybox" "$DEST_DIR/libbusybox.so"
 

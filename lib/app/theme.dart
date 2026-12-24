@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 class AppTheme {
   static const _seed = Color(0xFF3584E4);
@@ -29,10 +30,22 @@ class AppTheme {
       colorScheme: scheme,
       scaffoldBackgroundColor: scheme.surface,
       appBarTheme: AppBarTheme(
-        backgroundColor: Colors.transparent,
+        backgroundColor: scheme.surface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         centerTitle: false,
+        systemOverlayStyle: SystemUiOverlayStyle(
+          statusBarColor: scheme.surface,
+          statusBarIconBrightness: scheme.brightness == Brightness.dark
+              ? Brightness.light
+              : Brightness.dark,
+          statusBarBrightness: scheme.brightness,
+          systemNavigationBarColor: scheme.surfaceContainerLow,
+          systemNavigationBarIconBrightness:
+              scheme.brightness == Brightness.dark
+                  ? Brightness.light
+                  : Brightness.dark,
+        ),
         titleTextStyle: TextStyle(
           color: scheme.onSurface,
           fontSize: 22,
