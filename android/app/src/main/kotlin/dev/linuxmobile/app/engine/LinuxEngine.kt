@@ -1,14 +1,25 @@
 package dev.linuxmobile.app.engine
 
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import dev.linuxmobile.app.InstallResultReceiver
 import dev.linuxmobile.app.service.LinuxSessionService
 import java.io.BufferedReader
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.Executors
+import org.json.JSONObject
 
 class LinuxEngine(private val context: Context) {
 
@@ -21,6 +32,9 @@ class LinuxEngine(private val context: Context) {
 
     @Volatile
     private var activeAppName: String? = null
+
+    @Volatile
+    private var installInProgress: Boolean = false
 
     fun snapshot(distroId: String): Map<String, Any?> {
         val missing = builder.missingBinaries()
@@ -41,13 +55,31 @@ class LinuxEngine(private val context: Context) {
         bootstrapScript: String,
         onComplete: (Result<Unit>) -> Unit,
     ) {
+        if (installer.isInstalled(distroId)) {
+            LogBus.log("Arch Linux + GNOME Mobile is already installed")
+            LogBus.progress("ready", 1.0, "Arch Linux + GNOME Mobile already installed")
+            onComplete(Result.success(Unit))
+            return
+        }
+        synchronized(this) {
+            if (installInProgress) {
+                onComplete(Result.failure(IllegalStateException("Installation already in progress")))
+                return
+            }
+            installInProgress = true
+        }
+        startForegroundService("Installing Arch Linux + GNOME...")
         executor.execute {
             try {
                 installer.install(distroId, rootfsUrl, bootstrapScript)
+                if (!isSessionRunning()) stopForegroundService()
                 onComplete(Result.success(Unit))
             } catch (t: Throwable) {
                 LogBus.progress("error", 0.0, t.message ?: "Install error")
+                if (!isSessionRunning()) stopForegroundService()
                 onComplete(Result.failure(t))
+            } finally {
+                installInProgress = false
             }
         }
     }
@@ -56,10 +88,20 @@ class LinuxEngine(private val context: Context) {
         requireInstalled(distroId)
         stopSession()
 
+        setTouchMode((config["touchMode"] as? String) ?: "direct")
+
         val borderless = (config["borderlessApps"] as? Boolean) ?: true
+        val audioEnabled = (config["audioEnabled"] as? Boolean) ?: true
         val socketPath = ProotCommandBuilder.DBUS_SESSION_SOCKET
         val sessionCmd = if (borderless) "openbox --replace" else "sleep infinity"
-        val initCmd = "rm -f $socketPath && dbus-daemon --session --address=unix:path=$socketPath --fork && exec $sessionCmd"
+        val audioCmd = if (audioEnabled) {
+            "pulseaudio --daemonize=yes --exit-idle-time=-1 >/dev/null 2>&1 || true; "
+        } else {
+            ""
+        }
+        val initCmd =
+            "rm -f $socketPath && dbus-daemon --session --address=unix:path=$socketPath --fork && " +
+                "${audioCmd}exec $sessionCmd"
 
         val pb = builder.buildProcess(
             rootfsDir = installer.distroDir(distroId),
@@ -105,6 +147,7 @@ class LinuxEngine(private val context: Context) {
         config: Map<String, Any?>,
     ) {
         requireInstalled(distroId)
+        setTouchMode((config["touchMode"] as? String) ?: "direct")
         val startedNow = !isSessionRunning()
         if (startedNow) {
             startSession(distroId, config)
@@ -130,6 +173,10 @@ class LinuxEngine(private val context: Context) {
             BufferedReader(InputStreamReader(process.inputStream)).useLines { lines ->
                 lines.forEach { LogBus.log("[$appName] $it") }
             }
+            if (activeAppName == appName) {
+                activeAppName = null
+                LogBus.stateChanged()
+            }
         }
 
         if (isPackageInstalled(TERMUX_X11_PACKAGE)) {
@@ -154,6 +201,179 @@ class LinuxEngine(private val context: Context) {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
+    }
+
+    fun setTouchMode(mode: String) {
+        val value = if (mode == "trackpad") "1" else "3"
+        val intent = Intent(TERMUX_X11_CHANGE_PREF).apply {
+            setPackage(TERMUX_X11_PACKAGE)
+            addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+            putExtra("touchMode", value)
+        }
+        context.sendBroadcast(intent)
+    }
+
+    fun openX11Install() {
+        val intent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse(TERMUX_X11_RELEASES_URL),
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
+
+    fun installTermuxX11(): String {
+        if (isPackageInstalled(TERMUX_X11_PACKAGE)) return "already"
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}"),
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            return "permission"
+        }
+        executor.execute { downloadAndInstallX11() }
+        return "started"
+    }
+
+    private fun downloadAndInstallX11() {
+        try {
+            LogBus.progress("x11", 0.0, "Fetching latest Termux:X11 release...")
+            val apkUrl = fetchLatestX11ApkUrl()
+            if (apkUrl == null) {
+                LogBus.progress("x11", 0.0, "Could not find a Termux:X11 APK release")
+                return
+            }
+            val apkFile = File(context.cacheDir, "termux-x11.apk")
+            if (apkFile.exists()) apkFile.delete()
+            downloadX11Apk(apkUrl, apkFile)
+            installX11Apk(apkFile)
+            apkFile.delete()
+        } catch (t: Throwable) {
+            LogBus.log("Termux:X11 install error: ${t.message}")
+            LogBus.progress("x11", 0.0, "Termux:X11 install failed: ${t.message}")
+        }
+    }
+
+    private fun fetchLatestX11ApkUrl(): String? {
+        val connection = (URL(TERMUX_X11_RELEASE_API).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 15_000
+            setRequestProperty("User-Agent", "LinuxMobile/1.0")
+            setRequestProperty("Accept", "application/vnd.github+json")
+        }
+        try {
+            if (connection.responseCode !in 200..299) {
+                LogBus.log("Termux:X11 release request failed with HTTP ${connection.responseCode}")
+                return null
+            }
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            val assets = JSONObject(body).getJSONArray("assets")
+            var fallback: String? = null
+            for (i in 0 until assets.length()) {
+                val asset = assets.getJSONObject(i)
+                val name = asset.optString("name")
+                val url = asset.optString("browser_download_url")
+                if (!name.endsWith(".apk") || url.isEmpty()) continue
+                if (name.contains("default-release")) return url
+                if (fallback == null) fallback = url
+            }
+            return fallback
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun downloadX11Apk(urlString: String, destination: File) {
+        val connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 20_000
+            readTimeout = 30_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "LinuxMobile/1.0")
+        }
+        try {
+            if (connection.responseCode !in 200..299) {
+                throw IllegalStateException("Download failed with HTTP ${connection.responseCode}")
+            }
+            val totalBytes = connection.contentLengthLong
+            var downloaded = 0L
+            var lastReport = 0L
+            val startTimeMs = System.currentTimeMillis()
+            connection.inputStream.use { input ->
+                FileOutputStream(destination).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        output.write(buffer, 0, read)
+                        downloaded += read
+                        val now = System.currentTimeMillis()
+                        if (now - lastReport >= 350) {
+                            lastReport = now
+                            val ratio = if (totalBytes > 0L) {
+                                (downloaded.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0)
+                            } else {
+                                0.0
+                            }
+                            val downloadedMb = downloaded / (1024.0 * 1024.0)
+                            val elapsedSec = ((now - startTimeMs) / 1000.0).coerceAtLeast(0.5)
+                            val speedMb = (downloaded / elapsedSec) / (1024.0 * 1024.0)
+                            val label = if (totalBytes > 0L) {
+                                val totalMb = totalBytes / (1024.0 * 1024.0)
+                                String.format(
+                                    java.util.Locale.US,
+                                    "Downloading Termux:X11... %.0f%% · %.1f / %.1f MB · %.1f MB/s",
+                                    ratio * 100.0,
+                                    downloadedMb,
+                                    totalMb,
+                                    speedMb,
+                                )
+                            } else {
+                                String.format(
+                                    java.util.Locale.US,
+                                    "Downloading Termux:X11... %.1f MB · %.1f MB/s",
+                                    downloadedMb,
+                                    speedMb,
+                                )
+                            }
+                            LogBus.progress("x11", ratio, label)
+                        }
+                    }
+                }
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun installX11Apk(apkFile: File) {
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(
+            PackageInstaller.SessionParams.MODE_FULL_INSTALL,
+        ).apply {
+            setSize(apkFile.length())
+        }
+        val sessionId = installer.createSession(params)
+        val session = installer.openSession(sessionId)
+        try {
+            session.openWrite("termux-x11.apk", 0, apkFile.length()).use { output ->
+                FileInputStream(apkFile).use { input -> input.copyTo(output) }
+                session.fsync(output)
+            }
+            val resultIntent = Intent(context, InstallResultReceiver::class.java).apply {
+                action = ACTION_INSTALL_RESULT
+            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+            val pendingIntent = PendingIntent.getBroadcast(context, sessionId, resultIntent, flags)
+            session.commit(pendingIntent.intentSender)
+            LogBus.progress("x11", 1.0, "Opening Termux:X11 installer...")
+        } finally {
+            session.close()
+        }
     }
 
     fun runShellCommand(distroId: String, command: String) {
@@ -225,13 +445,16 @@ class LinuxEngine(private val context: Context) {
     }
 
     private fun stopForegroundService() {
-        val intent = Intent(context, LinuxSessionService::class.java).apply {
-            action = LinuxSessionService.ACTION_STOP
-        }
-        context.startService(intent)
+        context.stopService(Intent(context, LinuxSessionService::class.java))
     }
 
     companion object {
         private const val TERMUX_X11_PACKAGE = "com.termux.x11"
+        private const val TERMUX_X11_CHANGE_PREF = "com.termux.x11.CHANGE_PREFERENCE"
+        private const val TERMUX_X11_RELEASES_URL =
+            "https://github.com/termux/termux-x11/releases"
+        private const val TERMUX_X11_RELEASE_API =
+            "https://api.github.com/repos/termux/termux-x11/releases/latest"
+        private const val ACTION_INSTALL_RESULT = "dev.linuxmobile.app.INSTALL_RESULT"
     }
 }

@@ -23,9 +23,11 @@ class LinuxController extends ChangeNotifier {
   ThemeMode themeMode = ThemeMode.system;
 
   double progress = 0;
+  double x11Progress = 0;
   String statusMessage = 'Ready to set up Arch Linux + GNOME Mobile';
   String? errorMessage;
   bool busy = false;
+  bool x11Installing = false;
 
   final List<String> _logs = <String>[];
   List<String> get logs => List.unmodifiable(_logs);
@@ -58,8 +60,12 @@ class LinuxController extends ChangeNotifier {
   }
 
   Future<void> updateDisplayConfig(DisplayConfig updated) async {
+    final touchModeChanged = updated.touchMode != displayConfig.touchMode;
     displayConfig = updated;
     notifyListeners();
+    if (touchModeChanged) {
+      await _bridge.setTouchMode(updated.touchMode);
+    }
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('scalePercent', updated.scalePercent);
     await prefs.setString('touchMode', updated.touchMode.code);
@@ -79,6 +85,9 @@ class LinuxController extends ChangeNotifier {
   Future<void> refreshStatus() async {
     try {
       snapshot = await _bridge.getRuntimeSnapshot(activeProfile.id);
+      if (snapshot.x11Installed) {
+        x11Installing = false;
+      }
       if (snapshot.distroInstalled) {
         installState = DistroInstallState.ready;
         statusMessage = snapshot.sessionRunning
@@ -99,6 +108,10 @@ class LinuxController extends ChangeNotifier {
 
   Future<void> installArchGnome() async {
     if (busy) return;
+    if (snapshot.distroInstalled || installState == DistroInstallState.ready) {
+      await refreshStatus();
+      return;
+    }
     busy = true;
     errorMessage = null;
     progress = 0;
@@ -138,6 +151,9 @@ class LinuxController extends ChangeNotifier {
           distroId: activeProfile.id,
           config: displayConfig,
         );
+        if (snapshot.x11Installed) {
+          await _bridge.openX11Display();
+        }
       }
       await refreshStatus();
     } on PlatformException catch (e) {
@@ -174,6 +190,43 @@ class LinuxController extends ChangeNotifier {
       errorMessage = e.message ?? 'Could not open display surface';
       notifyListeners();
     }
+  }
+
+  Future<void> openX11Install() async {
+    try {
+      await _bridge.openX11Install();
+    } on PlatformException catch (e) {
+      errorMessage = e.message ?? 'Could not open Termux:X11 download page';
+      notifyListeners();
+    }
+  }
+
+  Future<void> installTermuxX11() async {
+    if (x11Installing) return;
+    errorMessage = null;
+    x11Installing = true;
+    x11Progress = 0;
+    statusMessage = 'Fetching latest Termux:X11 release...';
+    notifyListeners();
+    try {
+      final outcome = await _bridge.installTermuxX11();
+      if (outcome == 'already') {
+        x11Installing = false;
+        statusMessage = 'Termux:X11 is already installed';
+        await refreshStatus();
+      } else if (outcome == 'permission') {
+        x11Installing = false;
+        statusMessage =
+            'Allow "Install unknown apps" for Linux Mobile, then tap again';
+      } else {
+        statusMessage = 'Downloading Termux:X11...';
+      }
+    } on PlatformException catch (e) {
+      x11Installing = false;
+      errorMessage = e.message ?? 'Could not install Termux:X11';
+      _appendLog('[error] ${errorMessage!}');
+    }
+    notifyListeners();
   }
 
   Future<void> runCommand(String command) async {
@@ -224,8 +277,18 @@ class LinuxController extends ChangeNotifier {
       case 'progress':
         final stage = event['stage'] as String?;
         final value = (event['value'] as num?)?.toDouble() ?? progress;
+        final message = event['message'] as String?;
+        if (stage == 'x11') {
+          x11Progress = value.clamp(0.0, 1.0);
+          if (message != null) statusMessage = message;
+          if (value >= 1.0 || (message?.contains('failed') ?? false)) {
+            x11Installing = false;
+          }
+          notifyListeners();
+          return;
+        }
         progress = value.clamp(0.0, 1.0);
-        statusMessage = (event['message'] as String?) ?? statusMessage;
+        statusMessage = message ?? statusMessage;
         installState = switch (stage) {
           'downloading' => DistroInstallState.downloading,
           'extracting' => DistroInstallState.extracting,

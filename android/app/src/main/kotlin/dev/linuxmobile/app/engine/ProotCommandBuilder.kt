@@ -21,7 +21,15 @@ class ProotCommandBuilder(private val context: Context) {
         get() = File(context.filesDir, "shared_tmp").apply { mkdirs() }
 
     fun missingBinaries(): List<String> {
-        val required = listOf("libproot.so", "libbusybox.so")
+        val required = listOf(
+            "libproot.so",
+            "libbusybox.so",
+            "libtalloc.so",
+            "libproot_loader.so",
+            "libandroid-shmem.so",
+            "libandroid-selinux.so",
+            "libpcre2-8.so",
+        )
         return required.filterNot { File(nativeLibDir, it).exists() }
     }
 
@@ -83,7 +91,7 @@ class ProotCommandBuilder(private val context: Context) {
         env["QT_SCALE_FACTOR"] = gdkScale.toString()
 
         if (audioEnabled) {
-            env["PULSE_SERVER"] = "127.0.0.1"
+            env["PULSE_SERVER"] = "unix:/tmp/pulse/native"
         }
 
         when (gpuMode) {

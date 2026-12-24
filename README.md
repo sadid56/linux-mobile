@@ -24,6 +24,7 @@ Mobile-first Linux workspace for Android built with Flutter (Material 3) and a K
 
 ## First Run on Phone
 
-1. Open **Termux:X11** -> Preferences -> enable **Direct touch** and set Display resolution mode to **Scaled**.
-2. Open **Linux Mobile** and tap **Install Arch + GNOME**.
-3. Once ready, tap **Start Session** or launch any GNOME Mobile app directly from the grid.
+1. Open **Termux:X11** -> Preferences -> set Display resolution mode to **Scaled**. (Linux Mobile applies the **Direct touch** / **Trackpad** setting from its own touch toggle.)
+2. Open **Linux Mobile**. If Termux:X11 is missing, tap **Install Termux:X11** to fetch and install the latest release.
+3. Tap **Install Arch + GNOME**.
+4. Once ready, tap **Start Session** or launch any GNOME Mobile app directly from the grid.

@@ -63,6 +63,20 @@ class LinuxBridge {
     await _methodChannel.invokeMethod<void>('openX11Display');
   }
 
+  Future<void> openX11Install() async {
+    await _methodChannel.invokeMethod<void>('openX11Install');
+  }
+
+  Future<String?> installTermuxX11() async {
+    return _methodChannel.invokeMethod<String>('installTermuxX11');
+  }
+
+  Future<void> setTouchMode(TouchInputMode mode) async {
+    await _methodChannel.invokeMethod<void>('setTouchMode', {
+      'mode': mode.code,
+    });
+  }
+
   Future<void> runShellCommand({
     required String distroId,
     required String command,

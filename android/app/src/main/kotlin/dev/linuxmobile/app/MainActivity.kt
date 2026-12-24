@@ -1,5 +1,9 @@
 package dev.linuxmobile.app
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import dev.linuxmobile.app.engine.LinuxEngine
@@ -14,6 +18,16 @@ class MainActivity : FlutterActivity() {
 
     private lateinit var engine: LinuxEngine
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -43,10 +57,12 @@ class MainActivity : FlutterActivity() {
                     val bootstrapScript = call.argument<String>("bootstrapScript")!!
                     engine.installDistro(distroId, rootfsUrl, bootstrapScript) { outcome ->
                         mainHandler.post {
-                            outcome.fold(
-                                onSuccess = { result.success(null) },
-                                onFailure = { result.error("INSTALL_ERROR", it.message, null) },
-                            )
+                            runCatching {
+                                outcome.fold(
+                                    onSuccess = { result.success(null) },
+                                    onFailure = { result.error("INSTALL_ERROR", it.message, null) },
+                                )
+                            }
                         }
                     }
                 }
@@ -70,6 +86,17 @@ class MainActivity : FlutterActivity() {
                 }
                 "openX11Display" -> {
                     engine.openX11Display()
+                    result.success(null)
+                }
+                "openX11Install" -> {
+                    engine.openX11Install()
+                    result.success(null)
+                }
+                "installTermuxX11" -> {
+                    result.success(engine.installTermuxX11())
+                }
+                "setTouchMode" -> {
+                    engine.setTouchMode(call.argument<String>("mode") ?: "direct")
                     result.success(null)
                 }
                 "runShellCommand" -> {

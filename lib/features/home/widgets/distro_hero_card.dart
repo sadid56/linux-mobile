@@ -88,6 +88,52 @@ class DistroHeroCard extends StatelessWidget {
               ),
             ],
           ),
+          if (!snapshot.x11Installed) ...[
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: controller.x11Installing
+                    ? null
+                    : () {
+                        HapticFeedback.lightImpact();
+                        controller.installTermuxX11();
+                      },
+                icon: controller.x11Installing
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.download_rounded, size: 18),
+                label: Text(
+                  controller.x11Installing
+                      ? 'Installing Termux:X11...'
+                      : 'Install Termux:X11',
+                ),
+              ),
+            ),
+            if (controller.x11Installing) ...[
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  minHeight: 6,
+                  value: controller.x11Progress > 0
+                      ? controller.x11Progress
+                      : null,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                controller.statusMessage,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w500,
+                    ),
+              ),
+            ],
+          ],
           if (installing) ...[
             const SizedBox(height: 16),
             ClipRRect(

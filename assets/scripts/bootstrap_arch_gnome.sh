@@ -22,6 +22,8 @@ pacman -Syu --noconfirm --needed \
   adwaita-icon-theme \
   xdg-utils \
   mesa \
+  vulkan-swrast \
+  pulseaudio \
   nautilus \
   gnome-console \
   gnome-text-editor \
