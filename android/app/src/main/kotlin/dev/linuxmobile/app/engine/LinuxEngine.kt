@@ -85,6 +85,7 @@ class LinuxEngine private constructor(private val context: Context) {
             "distroInstalled" to installer.isInstalled(distroId),
             "installInProgress" to inProgress,
             "installResumable" to installer.hasPartialInstall(distroId),
+            "rootfsExtracted" to installer.isExtracted(distroId),
             "installStage" to if (inProgress) installStage else null,
             "installProgress" to if (inProgress) installProgress else 0.0,
             "installMessage" to if (inProgress) installMessage else null,
@@ -122,7 +123,9 @@ class LinuxEngine private constructor(private val context: Context) {
             try {
                 installer.install(distroId, rootfsUrl, bootstrapAsset)
             } catch (t: Throwable) {
-                LogBus.progress("error", 0.0, t.message ?: "Install error")
+                val message = t.message ?: "Install error"
+                LogBus.log("[error] $message")
+                LogBus.progress("error", 0.0, message)
                 outcome = Result.failure(t)
             } finally {
                 statsCollector.invalidateStorageSizes()

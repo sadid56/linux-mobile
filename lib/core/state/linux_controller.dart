@@ -138,7 +138,9 @@ class LinuxController extends ChangeNotifier {
           installState = DistroInstallState.notInstalled;
         }
         if (installState != DistroInstallState.error) {
-          statusMessage = 'Install interrupted — tap Resume Install';
+          statusMessage = snapshot.rootfsExtracted
+              ? 'Rootfs extracted — tap Continue Setup'
+              : 'Install interrupted — tap Resume Install';
         }
       } else if (installState == DistroInstallState.ready ||
           installState == DistroInstallState.downloading ||

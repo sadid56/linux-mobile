@@ -72,7 +72,9 @@ class DistroHeroCard extends StatelessWidget {
                       running
                           ? 'Session running'
                           : (resumable
-                              ? 'Install interrupted — resume to continue'
+                              ? (snapshot.rootfsExtracted
+                                  ? 'Rootfs extracted — setup incomplete'
+                                  : 'Install interrupted — resume to continue')
                               : (!snapshot.x11Installed
                                   ? 'Install Termux:X11 to display apps'
                                   : profile.tagline)),
@@ -167,7 +169,9 @@ class DistroHeroCard extends StatelessWidget {
                               ? (running
                                   ? Icons.stop_rounded
                                   : Icons.play_arrow_rounded)
-                              : Icons.download_rounded,
+                              : (resumable && snapshot.rootfsExtracted
+                                  ? Icons.play_arrow_rounded
+                                  : Icons.download_rounded),
                         ),
                   label: Text(
                     installing
@@ -180,7 +184,9 @@ class DistroHeroCard extends StatelessWidget {
                         : snapshot.distroInstalled
                             ? (running ? 'Stop Session' : 'Start Session')
                             : (resumable
-                                ? 'Resume Install'
+                                ? (snapshot.rootfsExtracted
+                                    ? 'Continue Setup'
+                                    : 'Resume Install')
                                 : 'Install Arch + GNOME'),
                   ),
                 ),

@@ -2,6 +2,7 @@ package dev.linuxmobile.app.engine
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.os.StatFs
 import dev.linuxmobile.app.service.LinuxSessionService
 import java.io.BufferedInputStream
 import java.io.BufferedReader
@@ -9,6 +10,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStreamReader
+import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Callable
@@ -49,6 +51,13 @@ class RootfsInstaller(
 
     fun isInstalled(distroId: String): Boolean = markerFile(distroId).exists()
 
+    fun isExtracted(distroId: String): Boolean {
+        val dir = distroDir(distroId)
+        return File(dir, ".extracted").exists() &&
+            File(dir, "usr").exists() &&
+            File(dir, "etc").exists()
+    }
+
     fun hasPartialInstall(distroId: String): Boolean {
         if (isInstalled(distroId)) return false
         val downloadsDir = File(context.filesDir, "downloads")
@@ -88,24 +97,42 @@ class RootfsInstaller(
             File(targetDir, "etc").exists()
 
         if (!alreadyExtracted) {
+            if (targetDir.exists() && targetDir.listFiles()?.isNotEmpty() == true) {
+                LogBus.log("Previous extraction was interrupted — restarting from cached archive")
+            }
             if (targetDir.exists()) {
                 targetDir.deleteRecursively()
             }
             targetDir.mkdirs()
 
-            if (!archiveFile.exists() || archiveFile.length() == 0L) {
+            val cachedArchiveValid = archiveFile.exists() &&
+                archiveFile.length() > 0L &&
+                looksLikeGzip(archiveFile)
+            if (!cachedArchiveValid) {
+                if (archiveFile.exists()) archiveFile.delete()
                 downloadArchive(rootfsUrl, archiveFile)
             } else {
                 val sizeMb = archiveFile.length() / (1024.0 * 1024.0)
                 LogBus.log(
                     String.format(
                         java.util.Locale.US,
-                        "Using cached rootfs archive (%.1f MB)",
+                        "Cached rootfs archive verified (%.1f MB) — skipping download",
                         sizeMb,
                     ),
                 )
             }
-            extractArchive(archiveFile, targetDir)
+            ensureStorageForExtraction(archiveFile)
+            try {
+                extractArchive(archiveFile, targetDir)
+            } catch (t: Throwable) {
+                if (!cancelled) {
+                    LogBus.log(
+                        "Extraction failed — clearing cached archive so the next attempt downloads fresh",
+                    )
+                    archiveFile.delete()
+                }
+                throw t
+            }
             extractedMarker.writeText("ok\n")
         } else {
             LogBus.log("Resuming existing extracted rootfs")
@@ -114,8 +141,28 @@ class RootfsInstaller(
         ensureNotCancelled()
 
         configureBaseFiles(targetDir)
-        configureMirrorlist(targetDir)
-        runBootstrap(targetDir, bootstrapScript)
+        ensureNotCancelled()
+        var bootstrapAttempt = 0
+        while (true) {
+            bootstrapAttempt++
+            ensureNotCancelled()
+            try {
+                configureMirrorlist(targetDir)
+                runBootstrap(targetDir, bootstrapScript)
+                break
+            } catch (e: Throwable) {
+                if (cancelled) throw e
+                if (bootstrapAttempt >= 2) throw e
+                LogBus.log(
+                    "Setup attempt $bootstrapAttempt failed — refreshing mirror and retrying...",
+                )
+                reportProgress(
+                    "bootstrapping",
+                    BOOTSTRAP_PROGRESS,
+                    "Setup failed — retrying with a fresh mirror...",
+                )
+            }
+        }
         ensureNotCancelled()
 
         markerFile(distroId).writeText("ok\n")
@@ -182,14 +229,9 @@ class RootfsInstaller(
 
                 val responseCode = connection.responseCode
                 if (responseCode == 416) {
-                    // Range not satisfiable — assume local .part is already complete or stale.
                     connection.disconnect()
-                    if (destination.exists()) destination.delete()
-                    if (!partFile.renameTo(destination)) {
-                        partFile.copyTo(destination, overwrite = true)
-                        partFile.delete()
-                    }
-                    return
+                    partFile.delete()
+                    throw java.io.IOException("Download range not satisfiable — restarting from zero")
                 }
 
                 if (responseCode !in 200..299) {
@@ -405,6 +447,58 @@ class RootfsInstaller(
         onProgress?.invoke(stage, value, message)
         LogBus.progress(stage, value, message)
         LinuxSessionService.updateStatus(context, message, value)
+    }
+
+    private fun looksLikeGzip(file: File): Boolean {
+        return try {
+            FileInputStream(file).use { input ->
+                input.read() == 0x1f && input.read() == 0x8b
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun gzipUncompressedSize(file: File): Long {
+        if (file.length() < 4L) return 0L
+        return try {
+            RandomAccessFile(file, "r").use { raf ->
+                raf.seek(file.length() - 4L)
+                val bytes = ByteArray(4)
+                raf.readFully(bytes)
+                (bytes[0].toLong() and 0xFFL) or
+                    ((bytes[1].toLong() and 0xFFL) shl 8) or
+                    ((bytes[2].toLong() and 0xFFL) shl 16) or
+                    ((bytes[3].toLong() and 0xFFL) shl 24)
+            }
+        } catch (_: Throwable) {
+            0L
+        }
+    }
+
+    private fun ensureStorageForExtraction(archive: File) {
+        try {
+            val stat = StatFs(context.filesDir.path)
+            val freeBytes = stat.availableBytes
+            val uncompressedBytes = gzipUncompressedSize(archive).takeIf { it > 0L }
+                ?: (archive.length() * 3L)
+            val requiredBytes = uncompressedBytes + 200L * 1024L * 1024L
+            if (freeBytes < requiredBytes) {
+                val freeGb = freeBytes / (1024.0 * 1024.0 * 1024.0)
+                val needGb = requiredBytes / (1024.0 * 1024.0 * 1024.0)
+                throw IllegalStateException(
+                    String.format(
+                        java.util.Locale.US,
+                        "Not enough free storage: %.1f GB free, need about %.1f GB",
+                        freeGb,
+                        needGb,
+                    ),
+                )
+            }
+        } catch (e: IllegalStateException) {
+            throw e
+        } catch (_: Throwable) {
+        }
     }
 
     private fun formatDuration(totalSeconds: Long): String {
@@ -668,6 +762,7 @@ class RootfsInstaller(
 
         val line = StringBuilder()
         var lastCarriageLog = 0L
+        val tailLines = ArrayDeque<String>()
         InputStreamReader(process.inputStream).use { reader ->
             val buffer = CharArray(1024)
             while (true) {
@@ -687,6 +782,8 @@ class RootfsInstaller(
                                     val cleaned = cleanStatusText(text)
                                     if (cleaned.isNotEmpty()) {
                                         LogBus.log(cleaned)
+                                        if (tailLines.size >= 8) tailLines.removeFirst()
+                                        tailLines.addLast(cleaned)
                                         if (isPackageActivityLine(cleaned)) {
                                             lastActivityLine.set(cleaned)
                                             val elapsed = ((now - startTimeMs) / 1000L)
@@ -721,7 +818,9 @@ class RootfsInstaller(
         ensureNotCancelled()
         scriptFile.delete()
         if (exitCode != 0) {
-            throw IllegalStateException("Arch bootstrap exited with code $exitCode")
+            val detail = tailLines.joinToString(" | ").ifBlank { "no output" }
+            LogBus.log("[bootstrap] failed with code $exitCode: $detail")
+            throw IllegalStateException("Bootstrap failed (code $exitCode): $detail")
         }
     }
 

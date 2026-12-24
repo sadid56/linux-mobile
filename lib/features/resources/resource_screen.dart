@@ -193,8 +193,8 @@ class _ResourceScreenState extends State<ResourceScreen>
               Center(
                 child: Text(
                   _updatedAt == null
-                      ? 'Live every 2s'
-                      : 'Live every 2s · updated ${_formatTime(_updatedAt!)}',
+                      ? 'Auto-refreshing every 2s'
+                      : 'Auto-refreshing every 2s · last update ${_formatTime(_updatedAt!)}',
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
                         color: scheme.onSurfaceVariant,
                       ),
@@ -231,8 +231,7 @@ class _DeviceCard extends StatelessWidget {
     return _ResourceCard(
       icon: Icons.smartphone_rounded,
       title: 'Device',
-      subtitle:
-          '${device.cores} cores · load ${device.load1.toStringAsFixed(2)} (1m)',
+      subtitle: '${device.cores} cores · load ${device.load1.toStringAsFixed(2)}',
       child: Column(
         children: [
           Row(
@@ -256,9 +255,9 @@ class _DeviceCard extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           _MetricBar(
-            label: 'Memory',
+            label: 'Memory used',
             value:
-                '${device.ramUsedMb.toStringAsFixed(0)} / ${device.ramTotalMb.toStringAsFixed(0)} MB',
+                '${_formatMemoryMb(device.ramUsedMb)} of ${_formatMemoryMb(device.ramTotalMb)}',
             percent: device.ramPercent,
             color: const Color(0xFF2EC27E),
           ),
@@ -273,11 +272,13 @@ class _DeviceCard extends StatelessWidget {
               ),
               _Tag(
                 icon: Icons.storage_rounded,
-                text: '${device.storageFreeGb.toStringAsFixed(1)} GB free',
+                text:
+                    '${device.storageFreeGb.toStringAsFixed(1)} GB free of ${device.storageTotalGb.toStringAsFixed(0)} GB',
               ),
               _Tag(
                 icon: Icons.speed_rounded,
-                text: 'Load ${device.load5.toStringAsFixed(2)} (5m)',
+                text:
+                    'Load ${device.load1.toStringAsFixed(2)} · ${device.load5.toStringAsFixed(2)} · ${device.load15.toStringAsFixed(2)}',
               ),
             ],
           ),
@@ -305,7 +306,7 @@ class _AppCard extends StatelessWidget {
     return _ResourceCard(
       icon: Icons.memory_rounded,
       title: 'Linux Mobile App',
-      subtitle: 'PID ${app.pid} · ${app.threads} threads',
+      subtitle: 'Process ${app.pid} · ${app.threads} threads',
       child: Column(
         children: [
           Row(
@@ -320,14 +321,14 @@ class _AppCard extends StatelessWidget {
                 child: Column(
                   children: [
                     _MetricBar(
-                      label: 'App RAM',
-                      value: '${app.ramMb.toStringAsFixed(1)} MB',
+                      label: 'Memory used',
+                      value: _formatMemoryMb(app.ramMb),
                       percent: ramShare,
                       color: scheme.tertiary,
                     ),
                     const SizedBox(height: 10),
                     _MetricBar(
-                      label: 'Share of device RAM',
+                      label: 'Device memory share',
                       value: '${ramShare.toStringAsFixed(1)}%',
                       percent: ramShare,
                       color: scheme.tertiary,
@@ -346,7 +347,7 @@ class _AppCard extends StatelessWidget {
             children: [
               _Tag(
                 icon: Icons.android_rounded,
-                text: 'App size ${_formatSizeMb(app.apkSizeMb)}',
+                text: 'Installed size ${_formatSizeMb(app.apkSizeMb)}',
               ),
               OutlinedButton.icon(
                 onPressed: onUninstall,
@@ -388,8 +389,8 @@ class _DistrosCard extends StatelessWidget {
       icon: Icons.inventory_2_rounded,
       title: 'Installed Distros',
       subtitle: installed.isEmpty
-          ? 'No installed distributions'
-          : '${installed.length} installed · ${_formatSizeMb(totalMb)}',
+          ? 'Nothing installed yet'
+          : '${installed.length} installed · ${_formatSizeMb(totalMb)} total',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -483,6 +484,11 @@ String _formatSizeMb(double mb) {
   return '${mb.toStringAsFixed(1)} MB';
 }
 
+String _formatMemoryMb(double mb) {
+  if (mb >= 1024) return '${(mb / 1024).toStringAsFixed(1)} GB';
+  return '${mb.toStringAsFixed(0)} MB';
+}
+
 class _LinuxCard extends StatelessWidget {
   const _LinuxCard({required this.stats});
 
@@ -502,7 +508,9 @@ class _LinuxCard extends StatelessWidget {
       icon: Icons.terminal_rounded,
       title: 'Arch Linux Desktop',
       subtitle: linux.running
-          ? (linux.activeApp ?? 'Session running')
+          ? (linux.activeApp == null
+              ? 'Session running'
+              : 'Running · ${linux.activeApp}')
           : (linux.installed ? 'Installed · stopped' : 'Not installed'),
       trailing: _PressureBadge(
         label: pressure.label,
@@ -553,19 +561,19 @@ class _LinuxCard extends StatelessWidget {
             children: [
               Expanded(
                 child: _Gauge(
-                  label: 'Linux CPU',
+                  label: 'CPU share',
                   percent: linux.cpuPercent,
                   color: scheme.primary,
-                  caption: '${linux.cpuPercent.toStringAsFixed(0)}% of device',
+                  caption: '${linux.cpuPercent.toStringAsFixed(1)}% of device',
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: _Gauge(
-                  label: 'Linux RAM',
+                  label: 'Memory share',
                   percent: ramShare,
                   color: const Color(0xFF2EC27E),
-                  caption: '${linux.ramMb.toStringAsFixed(0)} MB',
+                  caption: _formatMemoryMb(linux.ramMb),
                 ),
               ),
             ],
@@ -579,15 +587,16 @@ class _LinuxCard extends StatelessWidget {
                 icon: linux.running
                     ? Icons.play_circle_rounded
                     : Icons.pause_circle_outline_rounded,
-                text: linux.running ? 'Session running' : 'Session stopped',
+                text: linux.running ? 'Session active' : 'Session stopped',
               ),
               _Tag(
                 icon: Icons.account_tree_rounded,
-                text: '${linux.processes} Linux processes',
+                text:
+                    '${linux.processes} Linux process${linux.processes == 1 ? '' : 'es'}',
               ),
               _Tag(
                 icon: Icons.inventory_2_rounded,
-                text: linux.installed ? 'Rootfs installed' : 'Rootfs missing',
+                text: linux.installed ? 'Rootfs ready' : 'Rootfs not installed',
               ),
             ],
           ),

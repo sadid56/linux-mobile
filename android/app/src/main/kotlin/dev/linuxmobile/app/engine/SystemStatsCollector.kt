@@ -19,9 +19,18 @@ class SystemStatsCollector(private val context: Context) {
     private var lastCpuIdle = 0L
     private var lastAppTicks = 0L
     private var lastLinuxTicks = 0L
-    private var lastSizesAtMs = 0L
-    private var cachedDistroSizesMb: Map<String, Double> = emptyMap()
-    private var cachedDownloadsMb = 0.0
+    private var storageCache: StorageCache? = null
+
+    private data class StorageCache(
+        val computedAtMs: Long,
+        val distroSizesMb: Map<String, Double>,
+        val downloadsMb: Double,
+    )
+
+    private companion object {
+        val WHITESPACE = Regex("\\s+")
+        const val STORAGE_CACHE_TTL_MS = 30_000L
+    }
 
     @Synchronized
     fun collect(
@@ -60,23 +69,29 @@ class SystemStatsCollector(private val context: Context) {
 
         val now = System.currentTimeMillis()
         val hasPrevious = lastSampleMs != 0L
+        val elapsedMs = if (hasPrevious) (now - lastSampleMs).coerceAtLeast(1L) else 0L
+        val capacityTicks = if (elapsedMs > 0L) {
+            elapsedMs.toDouble() / 10.0 * cores.toDouble()
+        } else {
+            0.0
+        }
         val cpuTotalDelta = if (hasPrevious) (cpu.first - lastCpuTotal).coerceAtLeast(0L) else 0L
         val cpuIdleDelta = if (hasPrevious) (cpu.second - lastCpuIdle).coerceAtLeast(0L) else 0L
-        val deviceCpuPercent = if (cpuTotalDelta > 0L) {
+        val deviceCpuPercent = if (hasPrevious && cpuTotalDelta > 0L && cpu.first > 0L) {
             ((cpuTotalDelta - cpuIdleDelta).toDouble() / cpuTotalDelta.toDouble() * 100.0)
                 .coerceIn(0.0, 100.0)
         } else {
-            0.0
+            (load.first / cores.toDouble() * 100.0).coerceIn(0.0, 100.0)
         }
-        val appCpuPercent = if (cpuTotalDelta > 0L) {
+        val appCpuPercent = if (hasPrevious && capacityTicks > 0.0) {
             ((appTicks - lastAppTicks).coerceAtLeast(0L).toDouble() /
-                cpuTotalDelta.toDouble() * 100.0).coerceIn(0.0, 100.0)
+                capacityTicks * 100.0).coerceIn(0.0, 100.0)
         } else {
             0.0
         }
-        val linuxCpuPercent = if (cpuTotalDelta > 0L) {
+        val linuxCpuPercent = if (hasPrevious && capacityTicks > 0.0) {
             ((linuxTicks - lastLinuxTicks).coerceAtLeast(0L).toDouble() /
-                cpuTotalDelta.toDouble() * 100.0).coerceIn(0.0, 100.0)
+                capacityTicks * 100.0).coerceIn(0.0, 100.0)
         } else {
             0.0
         }
@@ -98,7 +113,7 @@ class SystemStatsCollector(private val context: Context) {
 
         val battery = readBattery()
         val storage = readStorage()
-        refreshStorageSizesIfNeeded()
+        val storageInfo = storageStats()
         val apkSizeBytes = (context.applicationInfo.sourceDir?.let { File(it).length() } ?: 0L) +
             (context.applicationInfo.splitSourceDirs?.sumOf { File(it).length() } ?: 0L)
 
@@ -133,21 +148,23 @@ class SystemStatsCollector(private val context: Context) {
                 "ramMb" to linuxRssKb / 1024.0,
             ),
             "storage" to mapOf(
-                "distros" to cachedDistroSizesMb,
-                "downloadsMb" to cachedDownloadsMb,
+                "distros" to storageInfo.distroSizesMb,
+                "downloadsMb" to storageInfo.downloadsMb,
             ),
         )
     }
 
     @Synchronized
     fun invalidateStorageSizes() {
-        lastSizesAtMs = 0L
+        storageCache = null
     }
 
-    private fun refreshStorageSizesIfNeeded() {
+    private fun storageStats(): StorageCache {
         val now = System.currentTimeMillis()
-        if (lastSizesAtMs != 0L && now - lastSizesAtMs < 30_000L) return
-        lastSizesAtMs = now
+        val cached = storageCache
+        if (cached != null && now - cached.computedAtMs < STORAGE_CACHE_TTL_MS) {
+            return cached
+        }
         val sizes = mutableMapOf<String, Double>()
         val distroRoot = File(context.filesDir, "distros")
         distroRoot.listFiles()?.forEach { dir ->
@@ -155,9 +172,14 @@ class SystemStatsCollector(private val context: Context) {
                 sizes[dir.name] = dirSizeBytes(dir) / (1024.0 * 1024.0)
             }
         }
-        cachedDistroSizesMb = sizes
         val downloads = File(context.filesDir, "downloads")
-        cachedDownloadsMb = dirSizeBytes(downloads) / (1024.0 * 1024.0)
+        val fresh = StorageCache(
+            computedAtMs = now,
+            distroSizesMb = sizes,
+            downloadsMb = dirSizeBytes(downloads) / (1024.0 * 1024.0),
+        )
+        storageCache = fresh
+        return fresh
     }
 
     private fun dirSizeBytes(dir: File): Long {
@@ -166,6 +188,7 @@ class SystemStatsCollector(private val context: Context) {
             Files.walkFileTree(
                 dir.toPath(),
                 object : SimpleFileVisitor<Path>() {
+                    @Suppress("UNUSED_PARAMETER")
                     override fun visitFile(
                         file: Path,
                         attrs: BasicFileAttributes,
@@ -174,6 +197,7 @@ class SystemStatsCollector(private val context: Context) {
                         return FileVisitResult.CONTINUE
                     }
 
+                    @Suppress("UNUSED_PARAMETER")
                     override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
                         return FileVisitResult.CONTINUE
                     }
@@ -195,11 +219,11 @@ class SystemStatsCollector(private val context: Context) {
                 when {
                     line.startsWith("Uid:") -> {
                         uid = line.substringAfter("Uid:").trim()
-                            .split(Regex("\\s+")).firstOrNull()?.toIntOrNull() ?: -1
+                            .split(WHITESPACE).firstOrNull()?.toIntOrNull() ?: -1
                     }
                     line.startsWith("VmRSS:") -> {
                         rss = line.substringAfter("VmRSS:").trim()
-                            .split(Regex("\\s+")).firstOrNull()?.toLongOrNull() ?: 0L
+                            .split(WHITESPACE).firstOrNull()?.toLongOrNull() ?: 0L
                     }
                     line.startsWith("Threads:") -> {
                         threads = line.substringAfter("Threads:").trim()
@@ -218,7 +242,7 @@ class SystemStatsCollector(private val context: Context) {
             val content = File("/proc/$pid/stat").readText()
             val close = content.lastIndexOf(')')
             if (close < 0) return null
-            val fields = content.substring(close + 2).trim().split(Regex("\\s+"))
+            val fields = content.substring(close + 2).trim().split(WHITESPACE)
             val utime = fields.getOrNull(11)?.toLongOrNull() ?: return null
             val stime = fields.getOrNull(12)?.toLongOrNull() ?: 0L
             utime + stime
@@ -236,15 +260,15 @@ class SystemStatsCollector(private val context: Context) {
                 when {
                     line.startsWith("MemTotal:") -> {
                         totalKb = line.substringAfter("MemTotal:").trim()
-                            .split(Regex("\\s+")).firstOrNull()?.toLongOrNull() ?: 0L
+                            .split(WHITESPACE).firstOrNull()?.toLongOrNull() ?: 0L
                     }
                     line.startsWith("MemAvailable:") -> {
                         availableKb = line.substringAfter("MemAvailable:").trim()
-                            .split(Regex("\\s+")).firstOrNull()?.toLongOrNull() ?: 0L
+                            .split(WHITESPACE).firstOrNull()?.toLongOrNull() ?: 0L
                     }
                     line.startsWith("MemFree:") -> {
                         freeKb = line.substringAfter("MemFree:").trim()
-                            .split(Regex("\\s+")).firstOrNull()?.toLongOrNull() ?: 0L
+                            .split(WHITESPACE).firstOrNull()?.toLongOrNull() ?: 0L
                     }
                 }
             }
@@ -257,7 +281,7 @@ class SystemStatsCollector(private val context: Context) {
 
     private fun readLoadAvg(): Triple<Double, Double, Double> {
         return try {
-            val parts = File("/proc/loadavg").readText().trim().split(Regex("\\s+"))
+            val parts = File("/proc/loadavg").readText().trim().split(WHITESPACE)
             Triple(
                 parts.getOrNull(0)?.toDoubleOrNull() ?: 0.0,
                 parts.getOrNull(1)?.toDoubleOrNull() ?: 0.0,
@@ -271,7 +295,7 @@ class SystemStatsCollector(private val context: Context) {
     private fun readCpuStat(): Pair<Long, Long> {
         return try {
             val line = File("/proc/stat").bufferedReader().use { it.readLine() } ?: return 0L to 0L
-            val numbers = line.trim().split(Regex("\\s+")).drop(1)
+            val numbers = line.trim().split(WHITESPACE).drop(1)
                 .mapNotNull { it.toLongOrNull() }
             if (numbers.size < 5) return 0L to 0L
             val total = numbers.take(8).sum()

@@ -1,9 +1,11 @@
+import com.android.build.api.dsl.ApplicationExtension
+
 plugins {
     id("com.android.application")
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-android {
+extensions.configure<ApplicationExtension> {
     namespace = "dev.linuxmobile.app"
     compileSdk = 36
 
@@ -26,7 +28,7 @@ android {
 
     sourceSets {
         getByName("main") {
-            assets.srcDir("../../scripts")
+            assets.directories.add("../../scripts")
         }
     }
 

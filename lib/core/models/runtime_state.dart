@@ -15,6 +15,7 @@ class RuntimeSnapshot {
     this.distroInstalled = false,
     this.installInProgress = false,
     this.installResumable = false,
+    this.rootfsExtracted = false,
     this.installStage,
     this.installProgress = 0,
     this.installMessage,
@@ -29,6 +30,7 @@ class RuntimeSnapshot {
   final bool distroInstalled;
   final bool installInProgress;
   final bool installResumable;
+  final bool rootfsExtracted;
   final String? installStage;
   final double installProgress;
   final String? installMessage;
@@ -47,6 +49,7 @@ class RuntimeSnapshot {
       distroInstalled: map['distroInstalled'] == true,
       installInProgress: map['installInProgress'] == true,
       installResumable: map['installResumable'] == true,
+      rootfsExtracted: map['rootfsExtracted'] == true,
       installStage: map['installStage'] as String?,
       installProgress: (map['installProgress'] as num?)?.toDouble() ?? 0,
       installMessage: map['installMessage'] as String?,
