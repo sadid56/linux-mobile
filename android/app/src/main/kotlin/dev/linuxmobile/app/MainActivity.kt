@@ -69,6 +69,18 @@ class MainActivity : FlutterActivity() {
                     val distroId = call.argument<String>("distroId") ?: "arch-gnome"
                     result.success(engine.snapshot(distroId))
                 }
+                "getSystemStats" -> {
+                    val distroId = call.argument<String>("distroId") ?: "arch-gnome"
+                    engine.getSystemStatsAsync(distroId) { stats ->
+                        mainHandler.post {
+                            runCatching { result.success(stats) }
+                        }
+                    }
+                }
+                "uninstallApp" -> {
+                    engine.uninstallApp()
+                    result.success(null)
+                }
                 "installDistro" -> {
                     val distroId = call.argument<String>("distroId")!!
                     val rootfsUrl = call.argument<String>("rootfsUrl")!!
@@ -117,8 +129,9 @@ class MainActivity : FlutterActivity() {
                     engine.openBatterySettings()
                     result.success(null)
                 }
-                "setTouchMode" -> {
-                    engine.setTouchMode(call.argument<String>("mode") ?: "direct")
+                "applyPointerPrefs" -> {
+                    val config = call.argument<Map<String, Any?>>("config") ?: emptyMap()
+                    engine.applyPointerPrefs(config)
                     result.success(null)
                 }
                 "runShellCommand" -> {

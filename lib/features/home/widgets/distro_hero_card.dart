@@ -126,13 +126,7 @@ class DistroHeroCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 8),
-              Text(
-                controller.statusMessage,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w500,
-                    ),
-              ),
+              _StatusLine(text: controller.statusMessage),
             ],
           ],
           if (installing) ...[
@@ -145,13 +139,7 @@ class DistroHeroCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            Text(
-              controller.statusMessage,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w500,
-                  ),
-            ),
+            _StatusLine(text: controller.statusMessage),
           ],
           const SizedBox(height: 18),
           Row(
@@ -228,6 +216,33 @@ class DistroHeroCard extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _StatusLine extends StatelessWidget {
+  const _StatusLine({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: double.infinity,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(
+          text,
+          maxLines: 1,
+          softWrap: false,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+                fontWeight: FontWeight.w500,
+              ),
+        ),
       ),
     );
   }

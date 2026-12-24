@@ -4,17 +4,24 @@ import 'package:flutter/services.dart';
 import '../../core/state/linux_controller.dart';
 
 class ConsoleScreen extends StatefulWidget {
-  const ConsoleScreen({super.key, required this.controller});
+  const ConsoleScreen({
+    super.key,
+    required this.controller,
+    this.active = false,
+  });
 
   final LinuxController controller;
+  final bool active;
 
   @override
   State<ConsoleScreen> createState() => _ConsoleScreenState();
 }
 
-class _ConsoleScreenState extends State<ConsoleScreen> {
+class _ConsoleScreenState extends State<ConsoleScreen>
+    with AutomaticKeepAliveClientMixin<ConsoleScreen> {
   final _inputController = TextEditingController();
   final _scrollController = ScrollController();
+  late int _lastLogVersion;
 
   static const _quickCommands = <(String, String)>[
     ('uname', 'uname -a'),
@@ -25,10 +32,44 @@ class _ConsoleScreenState extends State<ConsoleScreen> {
   ];
 
   @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastLogVersion = widget.controller.logVersion;
+    widget.controller.addListener(_onControllerChanged);
+    if (widget.active) _scrollToBottom();
+  }
+
+  @override
+  void didUpdateWidget(covariant ConsoleScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+      _lastLogVersion = widget.controller.logVersion;
+    }
+    if (widget.active && !oldWidget.active) {
+      _scrollToBottom();
+    }
+  }
+
+  @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _inputController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onControllerChanged() {
+    final version = widget.controller.logVersion;
+    if (version == _lastLogVersion) return;
+    _lastLogVersion = version;
+    if (!mounted) return;
+    setState(() {});
+    if (widget.active) _scrollToBottom();
   }
 
   void _submit() {
@@ -42,17 +83,14 @@ class _ConsoleScreenState extends State<ConsoleScreen> {
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scrollController.hasClients) return;
-      _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOut,
-      );
+      if (!mounted || !_scrollController.hasClients) return;
+      _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
     });
   }
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final scheme = Theme.of(context).colorScheme;
     final logs = widget.controller.logs;
 

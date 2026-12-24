@@ -40,6 +40,11 @@ class DisplayConfig {
     this.audioEnabled = true,
     this.borderlessApps = true,
     this.displayTarget = ':0',
+    this.mouseHelper = false,
+    this.tapToMove = true,
+    this.invertScrolling = false,
+    this.pointerCapture = false,
+    this.scaleTouchpad = true,
   });
 
   final int scalePercent;
@@ -48,6 +53,11 @@ class DisplayConfig {
   final bool audioEnabled;
   final bool borderlessApps;
   final String displayTarget;
+  final bool mouseHelper;
+  final bool tapToMove;
+  final bool invertScrolling;
+  final bool pointerCapture;
+  final bool scaleTouchpad;
 
   int get gdkScale => scalePercent >= 250 ? 3 : (scalePercent >= 175 ? 2 : 1);
 
@@ -58,6 +68,11 @@ class DisplayConfig {
     bool? audioEnabled,
     bool? borderlessApps,
     String? displayTarget,
+    bool? mouseHelper,
+    bool? tapToMove,
+    bool? invertScrolling,
+    bool? pointerCapture,
+    bool? scaleTouchpad,
   }) {
     return DisplayConfig(
       scalePercent: scalePercent ?? this.scalePercent,
@@ -66,6 +81,11 @@ class DisplayConfig {
       audioEnabled: audioEnabled ?? this.audioEnabled,
       borderlessApps: borderlessApps ?? this.borderlessApps,
       displayTarget: displayTarget ?? this.displayTarget,
+      mouseHelper: mouseHelper ?? this.mouseHelper,
+      tapToMove: tapToMove ?? this.tapToMove,
+      invertScrolling: invertScrolling ?? this.invertScrolling,
+      pointerCapture: pointerCapture ?? this.pointerCapture,
+      scaleTouchpad: scaleTouchpad ?? this.scaleTouchpad,
     );
   }
 
@@ -77,5 +97,10 @@ class DisplayConfig {
         'audioEnabled': audioEnabled,
         'borderlessApps': borderlessApps,
         'displayTarget': displayTarget,
+        'mouseHelper': mouseHelper,
+        'tapToMove': tapToMove,
+        'invertScrolling': invertScrolling,
+        'pointerCapture': pointerCapture,
+        'scaleTouchpad': scaleTouchpad,
       };
 }

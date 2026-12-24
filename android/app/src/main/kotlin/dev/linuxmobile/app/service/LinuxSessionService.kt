@@ -76,10 +76,10 @@ class LinuxSessionService : Service() {
         private const val CHANNEL_ID = "linux_mobile_session"
         private const val NOTIFICATION_ID = 4096
 
-        fun updateStatus(context: Context, status: String) {
+        fun updateStatus(context: Context, status: String, progress: Double? = null) {
             val manager = context.getSystemService(NotificationManager::class.java)
             ensureChannel(context)
-            manager.notify(NOTIFICATION_ID, buildNotification(context, status))
+            manager.notify(NOTIFICATION_ID, buildNotification(context, status, progress))
         }
 
         private fun ensureChannel(context: Context) {
@@ -93,7 +93,11 @@ class LinuxSessionService : Service() {
             manager.createNotificationChannel(channel)
         }
 
-        private fun buildNotification(context: Context, status: String): Notification {
+        private fun buildNotification(
+            context: Context,
+            status: String,
+            progress: Double? = null,
+        ): Notification {
             val openIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
@@ -103,15 +107,18 @@ class LinuxSessionService : Service() {
                 openIntent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-
-            return Notification.Builder(context, CHANNEL_ID)
+            val builder = Notification.Builder(context, CHANNEL_ID)
                 .setContentTitle("Linux Mobile")
                 .setContentText(status)
                 .setSmallIcon(android.R.drawable.ic_menu_manage)
                 .setContentIntent(pendingIntent)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .build()
+            if (progress != null) {
+                val percent = (progress.coerceIn(0.0, 1.0) * 100.0).toInt()
+                builder.setProgress(100, percent, false)
+            }
+            return builder.build()
         }
     }
 }

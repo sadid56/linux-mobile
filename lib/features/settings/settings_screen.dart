@@ -89,6 +89,64 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
+          const _SectionLabel('Trackpad & Gestures'),
+          Card(
+            child: Column(
+              children: [
+                SwitchListTile(
+                  title: const Text('Mouse Helper'),
+                  subtitle: const Text(
+                    'Show tap and right-click buttons in Trackpad mode',
+                  ),
+                  value: config.mouseHelper,
+                  onChanged: (value) => controller.updateDisplayConfig(
+                    config.copyWith(mouseHelper: value),
+                  ),
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  title: const Text('Tap to Move'),
+                  subtitle: const Text('Tap the touchpad to move the cursor'),
+                  value: config.tapToMove,
+                  onChanged: (value) => controller.updateDisplayConfig(
+                    config.copyWith(tapToMove: value),
+                  ),
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  title: const Text('Scale Touchpad'),
+                  subtitle: const Text(
+                    'Match touchpad sensitivity to display scaling',
+                  ),
+                  value: config.scaleTouchpad,
+                  onChanged: (value) => controller.updateDisplayConfig(
+                    config.copyWith(scaleTouchpad: value),
+                  ),
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  title: const Text('Invert Scrolling'),
+                  subtitle: const Text('Reverse two-finger scroll direction'),
+                  value: config.invertScrolling,
+                  onChanged: (value) => controller.updateDisplayConfig(
+                    config.copyWith(invertScrolling: value),
+                  ),
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  title: const Text('Pointer Capture'),
+                  subtitle: const Text(
+                    'Capture pointer for games and apps that request it',
+                  ),
+                  value: config.pointerCapture,
+                  onChanged: (value) => controller.updateDisplayConfig(
+                    config.copyWith(pointerCapture: value),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
           const _SectionLabel('Graphics & Audio'),
           Card(
             child: Column(

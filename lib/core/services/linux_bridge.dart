@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 
 import '../models/display_config.dart';
 import '../models/runtime_state.dart';
+import '../models/system_stats.dart';
 
 class LinuxBridge {
   static const _methodChannel = MethodChannel('dev.linuxmobile.app/engine');
@@ -17,6 +18,14 @@ class LinuxBridge {
       {'distroId': distroId},
     );
     return RuntimeSnapshot.fromMap(raw ?? const {});
+  }
+
+  Future<SystemStats> getSystemStats(String distroId) async {
+    final raw = await _methodChannel.invokeMethod<Map<dynamic, dynamic>>(
+      'getSystemStats',
+      {'distroId': distroId},
+    );
+    return SystemStats.fromMap(raw ?? const {});
   }
 
   Future<void> installDistro({
@@ -75,9 +84,13 @@ class LinuxBridge {
     await _methodChannel.invokeMethod<void>('openBatterySettings');
   }
 
-  Future<void> setTouchMode(TouchInputMode mode) async {
-    await _methodChannel.invokeMethod<void>('setTouchMode', {
-      'mode': mode.code,
+  Future<void> uninstallApp() async {
+    await _methodChannel.invokeMethod<void>('uninstallApp');
+  }
+
+  Future<void> applyPointerPrefs(DisplayConfig config) async {
+    await _methodChannel.invokeMethod<void>('applyPointerPrefs', {
+      'config': config.toMap(),
     });
   }
 

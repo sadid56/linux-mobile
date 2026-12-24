@@ -8,6 +8,7 @@ import '../models/display_config.dart';
 import '../models/distro_profile.dart';
 import '../models/linux_app.dart';
 import '../models/runtime_state.dart';
+import '../models/system_stats.dart';
 import '../services/linux_bridge.dart';
 
 class LinuxController extends ChangeNotifier {
@@ -31,6 +32,8 @@ class LinuxController extends ChangeNotifier {
 
   final List<String> _logs = <String>[];
   List<String> get logs => List.unmodifiable(_logs);
+  int _logVersion = 0;
+  int get logVersion => _logVersion;
 
   bool get isReady =>
       snapshot.distroInstalled && installState == DistroInstallState.ready;
@@ -67,6 +70,11 @@ class LinuxController extends ChangeNotifier {
       audioEnabled: prefs.getBool('audioEnabled') ?? true,
       borderlessApps: prefs.getBool('borderlessApps') ?? true,
       displayTarget: prefs.getString('displayTarget') ?? ':0',
+      mouseHelper: prefs.getBool('mouseHelper') ?? false,
+      tapToMove: prefs.getBool('tapToMove') ?? true,
+      invertScrolling: prefs.getBool('invertScrolling') ?? false,
+      pointerCapture: prefs.getBool('pointerCapture') ?? false,
+      scaleTouchpad: prefs.getBool('scaleTouchpad') ?? true,
     );
     final savedTheme = prefs.getString('themeMode');
     themeMode = switch (savedTheme) {
@@ -77,11 +85,16 @@ class LinuxController extends ChangeNotifier {
   }
 
   Future<void> updateDisplayConfig(DisplayConfig updated) async {
-    final touchModeChanged = updated.touchMode != displayConfig.touchMode;
+    final pointerChanged = updated.touchMode != displayConfig.touchMode ||
+        updated.mouseHelper != displayConfig.mouseHelper ||
+        updated.tapToMove != displayConfig.tapToMove ||
+        updated.invertScrolling != displayConfig.invertScrolling ||
+        updated.pointerCapture != displayConfig.pointerCapture ||
+        updated.scaleTouchpad != displayConfig.scaleTouchpad;
     displayConfig = updated;
     notifyListeners();
-    if (touchModeChanged) {
-      await _bridge.setTouchMode(updated.touchMode);
+    if (pointerChanged) {
+      await _bridge.applyPointerPrefs(updated);
     }
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('scalePercent', updated.scalePercent);
@@ -90,6 +103,11 @@ class LinuxController extends ChangeNotifier {
     await prefs.setBool('audioEnabled', updated.audioEnabled);
     await prefs.setBool('borderlessApps', updated.borderlessApps);
     await prefs.setString('displayTarget', updated.displayTarget);
+    await prefs.setBool('mouseHelper', updated.mouseHelper);
+    await prefs.setBool('tapToMove', updated.tapToMove);
+    await prefs.setBool('invertScrolling', updated.invertScrolling);
+    await prefs.setBool('pointerCapture', updated.pointerCapture);
+    await prefs.setBool('scaleTouchpad', updated.scaleTouchpad);
   }
 
   Future<void> updateThemeMode(ThemeMode mode) async {
@@ -136,6 +154,10 @@ class LinuxController extends ChangeNotifier {
       errorMessage = 'Native Android bridge unavailable on this platform';
     }
     notifyListeners();
+  }
+
+  Future<SystemStats> fetchSystemStats() {
+    return _bridge.getSystemStats(activeProfile.id);
   }
 
   Future<void> installArchGnome() async {
@@ -241,6 +263,35 @@ class LinuxController extends ChangeNotifier {
     }
   }
 
+  Future<void> uninstallApp() async {
+    try {
+      await _bridge.uninstallApp();
+    } on PlatformException catch (e) {
+      errorMessage = e.message ?? 'Could not open app uninstaller';
+      notifyListeners();
+    }
+  }
+
+  Future<void> removeDistro(String distroId) async {
+    if (busy) return;
+    busy = true;
+    notifyListeners();
+    try {
+      await _bridge.removeDistro(distroId);
+      if (distroId == activeProfile.id) {
+        installState = DistroInstallState.notInstalled;
+        progress = 0;
+        statusMessage = 'Arch Linux removed';
+      }
+      await refreshStatus();
+    } on PlatformException catch (e) {
+      errorMessage = e.message ?? 'Failed to remove distro';
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> installTermuxX11() async {
     if (x11Installing) return;
     errorMessage = null;
@@ -303,6 +354,7 @@ class LinuxController extends ChangeNotifier {
 
   void clearLogs() {
     _logs.clear();
+    _logVersion++;
     notifyListeners();
   }
 
@@ -348,6 +400,7 @@ class LinuxController extends ChangeNotifier {
     if (_logs.length > 600) {
       _logs.removeRange(0, _logs.length - 600);
     }
+    _logVersion++;
     notifyListeners();
   }
 

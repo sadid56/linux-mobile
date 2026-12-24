@@ -15,6 +15,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONObject
 
 class RootfsInstaller(
@@ -203,7 +204,7 @@ class RootfsInstaller(
                                     }
                                     String.format(
                                         java.util.Locale.US,
-                                        "%.1f / %.1f MB · %.1f MB/s · %s left",
+                                        "%.1f/%.1f MB · %.1f MB/s · %s left",
                                         downloadedMb,
                                         totalMb,
                                         speedMb,
@@ -255,7 +256,7 @@ class RootfsInstaller(
         reportProgress(
             "extracting",
             EXTRACT_START,
-            String.format(java.util.Locale.US, "Extracting 0%% · 0.0 / %.1f MB", totalMb),
+            String.format(java.util.Locale.US, "Extracting 0%% · 0.0/%.1f MB", totalMb),
         )
         val nativeLibDir = builder.prootBinary.parentFile?.absolutePath ?: ""
         val busyboxLink = File(context.cacheDir, "busybox")
@@ -318,7 +319,7 @@ class RootfsInstaller(
                                     overall,
                                     String.format(
                                         java.util.Locale.US,
-                                        "Extracting %.0f%% · %.1f / %.1f MB · %s",
+                                        "Extracting %.0f%% · %.1f/%.1f MB · %s",
                                         ratio * 100.0,
                                         writtenMb,
                                         totalMb,
@@ -358,7 +359,7 @@ class RootfsInstaller(
     private fun reportProgress(stage: String, value: Double, message: String) {
         onProgress?.invoke(stage, value, message)
         LogBus.progress(stage, value, message)
-        LinuxSessionService.updateStatus(context, message)
+        LinuxSessionService.updateStatus(context, message, value)
     }
 
     private fun formatDuration(totalSeconds: Long): String {
@@ -416,7 +417,7 @@ class RootfsInstaller(
         reportProgress(
             "bootstrapping",
             BOOTSTRAP_PROGRESS,
-            "Selecting fastest Arch Linux ARM mirror...",
+            "Selecting fastest mirror...",
         )
         val ranked = rankMirrors(fetchMirrorHosts())
         val mirrorlistFile = File(targetDir, "etc/pacman.d/mirrorlist")
@@ -544,7 +545,7 @@ class RootfsInstaller(
         reportProgress(
             "bootstrapping",
             BOOTSTRAP_PROGRESS,
-            "Installing GNOME Mobile apps via pacman...",
+            "Installing GNOME apps via pacman...",
         )
         val scriptFile = File(targetDir, "tmp_bootstrap.sh")
         scriptFile.writeText(scriptContent)
@@ -557,6 +558,7 @@ class RootfsInstaller(
         val process = pb.start()
         val startTimeMs = System.currentTimeMillis()
         val lastOutputMs = AtomicLong(System.currentTimeMillis())
+        val lastActivityLine = AtomicReference<String?>(null)
         val heartbeat = Thread {
             var lastBytes = 0L
             var lastByteChangeMs = System.currentTimeMillis()
@@ -578,11 +580,16 @@ class RootfsInstaller(
                 val lastActivityMs = maxOf(lastOutputMs.get(), lastByteChangeMs)
                 val silentSec = ((now - lastActivityMs) / 1000L).coerceAtLeast(0L)
                 val downloadedMb = bytes / (1024.0 * 1024.0)
-                val base = "Setting up GNOME Mobile apps... ${formatDuration(elapsed)} elapsed"
-                val message = if (silentSec >= 10L) {
+                val activity = lastActivityLine.get()
+                val base = if (activity != null) {
+                    "$activity · ${formatDuration(elapsed)}"
+                } else {
+                    "Setting up apps · ${formatDuration(elapsed)} elapsed"
+                }
+                val message = if (silentSec >= 20L) {
                     String.format(
                         java.util.Locale.US,
-                        "%s · %.1f MB downloaded · waiting for mirror %ds",
+                        "%s · %.1f MB · quiet %ds",
                         base,
                         downloadedMb,
                         silentSec,
@@ -590,18 +597,18 @@ class RootfsInstaller(
                 } else {
                     String.format(
                         java.util.Locale.US,
-                        "%s · %.1f MB downloaded",
+                        "%s · %.1f MB",
                         base,
                         downloadedMb,
                     )
                 }
                 reportProgress("bootstrapping", BOOTSTRAP_PROGRESS, message)
-                if (silentSec >= 20L && now - lastSilenceLog >= 15_000L) {
+                if (silentSec >= 45L && now - lastSilenceLog >= 30_000L) {
                     lastSilenceLog = now
                     LogBus.log(
                         String.format(
                             java.util.Locale.US,
-                            "[bootstrap] no activity for %ds · %.1f MB downloaded — mirror may be slow or blocked",
+                            "[bootstrap] quiet for %ds · %.1f MB — still running (slow disk or mirror)",
                             silentSec,
                             downloadedMb,
                         ),
@@ -630,7 +637,28 @@ class RootfsInstaller(
                                 val now = System.currentTimeMillis()
                                 if (ch == '\n' || now - lastCarriageLog >= 400L) {
                                     lastCarriageLog = now
-                                    LogBus.log(text)
+                                    val cleaned = cleanStatusText(text)
+                                    if (cleaned.isNotEmpty()) {
+                                        LogBus.log(cleaned)
+                                        if (isPackageActivityLine(cleaned)) {
+                                            lastActivityLine.set(cleaned)
+                                            val elapsed = ((now - startTimeMs) / 1000L)
+                                                .coerceAtLeast(0L)
+                                            val mb = bootstrapDownloadedBytes(targetDir) /
+                                                (1024.0 * 1024.0)
+                                            reportProgress(
+                                                "bootstrapping",
+                                                BOOTSTRAP_PROGRESS,
+                                                String.format(
+                                                    java.util.Locale.US,
+                                                    "%s · %s · %.1f MB",
+                                                    cleaned,
+                                                    formatDuration(elapsed),
+                                                    mb,
+                                                ),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -660,6 +688,23 @@ class RootfsInstaller(
         return total
     }
 
+    private fun cleanStatusText(raw: String): String {
+        val stripped = raw.replace(ANSI_ESCAPE, "").trim()
+        val compact = stripped.replace(MULTI_SPACE, " ")
+        return if (compact.length > 64) compact.take(61) + "..." else compact
+    }
+
+    private fun isPackageActivityLine(text: String): Boolean {
+        val lower = text.lowercase()
+        return lower.contains("installing ") ||
+            lower.contains("upgrading ") ||
+            lower.contains("reinstalling ") ||
+            lower.contains("downloading") ||
+            lower.contains("synchronizing") ||
+            lower.contains("processing package changes") ||
+            lower.contains("loading package files")
+    }
+
     companion object {
         private const val DOWNLOAD_START = 0.02
         private const val DOWNLOAD_END = 0.45
@@ -667,6 +712,8 @@ class RootfsInstaller(
         private const val EXTRACT_END = 0.78
         private const val BOOTSTRAP_PROGRESS = 0.85
         private const val MIRROR_LIST_URL = "https://archlinuxarm.org/data/mirrors/list"
+        private val ANSI_ESCAPE = Regex("\u001B\\[[0-9;?]*[ -/]*[@-~]")
+        private val MULTI_SPACE = Regex("\\s+")
     }
 }
 

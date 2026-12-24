@@ -25,6 +25,7 @@ class LinuxEngine private constructor(private val context: Context) {
 
     private val executor = Executors.newCachedThreadPool()
     private val builder = ProotCommandBuilder(context)
+    private val statsCollector = SystemStatsCollector(context)
     private val installer = RootfsInstaller(context, builder) { stage, value, message ->
         installStage = stage
         installProgress = value
@@ -48,6 +49,27 @@ class LinuxEngine private constructor(private val context: Context) {
 
     @Volatile
     private var installMessage: String? = null
+
+    fun getSystemStatsAsync(distroId: String, onResult: (Map<String, Any?>) -> Unit) {
+        executor.execute {
+            val stats = statsCollector.collect(
+                sessionRunning = isSessionRunning(),
+                activeAppName = activeAppName,
+                distroInstalled = installer.isInstalled(distroId),
+            )
+            onResult(stats)
+        }
+    }
+
+    fun uninstallApp() {
+        val intent = Intent(
+            Intent.ACTION_DELETE,
+            Uri.parse("package:${context.packageName}"),
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
 
     fun snapshot(distroId: String): Map<String, Any?> {
         val missing = builder.missingBinaries()
@@ -99,6 +121,7 @@ class LinuxEngine private constructor(private val context: Context) {
                 LogBus.progress("error", 0.0, t.message ?: "Install error")
                 outcome = Result.failure(t)
             } finally {
+                statsCollector.invalidateStorageSizes()
                 if (!isSessionRunning()) stopForegroundService()
                 installInProgress = false
                 installStage = null
@@ -114,7 +137,7 @@ class LinuxEngine private constructor(private val context: Context) {
         requireInstalled(distroId)
         stopSession()
 
-        setTouchMode((config["touchMode"] as? String) ?: "direct")
+        applyPointerPrefs(config)
 
         val borderless = (config["borderlessApps"] as? Boolean) ?: true
         val audioEnabled = (config["audioEnabled"] as? Boolean) ?: true
@@ -173,7 +196,7 @@ class LinuxEngine private constructor(private val context: Context) {
         config: Map<String, Any?>,
     ) {
         requireInstalled(distroId)
-        setTouchMode((config["touchMode"] as? String) ?: "direct")
+        applyPointerPrefs(config)
         val startedNow = !isSessionRunning()
         if (startedNow) {
             startSession(distroId, config)
@@ -229,12 +252,22 @@ class LinuxEngine private constructor(private val context: Context) {
         context.startActivity(intent)
     }
 
-    fun setTouchMode(mode: String) {
-        val value = if (mode == "trackpad") "1" else "3"
+    fun applyPointerPrefs(config: Map<String, Any?>) {
+        val touchMode = if ((config["touchMode"] as? String) == "trackpad") "1" else "3"
+        val mouseHelper = (config["mouseHelper"] as? Boolean) ?: false
+        val tapToMove = (config["tapToMove"] as? Boolean) ?: true
+        val invertScrolling = (config["invertScrolling"] as? Boolean) ?: false
+        val pointerCapture = (config["pointerCapture"] as? Boolean) ?: false
+        val scaleTouchpad = (config["scaleTouchpad"] as? Boolean) ?: true
         val intent = Intent(TERMUX_X11_CHANGE_PREF).apply {
             setPackage(TERMUX_X11_PACKAGE)
             addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
-            putExtra("touchMode", value)
+            putExtra("touchMode", touchMode)
+            putExtra("showMouseHelper", mouseHelper.toString())
+            putExtra("tapToMove", tapToMove.toString())
+            putExtra("invertScrolling", invertScrolling.toString())
+            putExtra("pointerCapture", pointerCapture.toString())
+            putExtra("scaleTouchpad", scaleTouchpad.toString())
         }
         context.sendBroadcast(intent)
     }
@@ -296,7 +329,7 @@ class LinuxEngine private constructor(private val context: Context) {
 
     private fun reportX11Progress(ratio: Double, message: String) {
         LogBus.progress("x11", ratio, message)
-        LinuxSessionService.updateStatus(context, message)
+        LinuxSessionService.updateStatus(context, message, ratio)
     }
 
     private fun fetchLatestX11ApkUrl(): String? {
@@ -366,7 +399,7 @@ class LinuxEngine private constructor(private val context: Context) {
                                 val totalMb = totalBytes / (1024.0 * 1024.0)
                                 String.format(
                                     java.util.Locale.US,
-                                    "Downloading Termux:X11... %.0f%% · %.1f / %.1f MB · %.1f MB/s",
+                                    "Termux:X11 %.0f%% · %.1f/%.1f MB · %.1f MB/s",
                                     ratio * 100.0,
                                     downloadedMb,
                                     totalMb,
@@ -375,7 +408,7 @@ class LinuxEngine private constructor(private val context: Context) {
                             } else {
                                 String.format(
                                     java.util.Locale.US,
-                                    "Downloading Termux:X11... %.1f MB · %.1f MB/s",
+                                    "Termux:X11 %.1f MB · %.1f MB/s",
                                     downloadedMb,
                                     speedMb,
                                 )
@@ -443,6 +476,7 @@ class LinuxEngine private constructor(private val context: Context) {
     fun removeDistro(distroId: String) {
         stopSession()
         installer.remove(distroId)
+        statsCollector.invalidateStorageSizes()
     }
 
     private fun isSessionRunning(): Boolean {

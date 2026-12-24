@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../core/state/linux_controller.dart';
 import '../console/console_screen.dart';
 import '../home/home_screen.dart';
+import '../resources/resource_screen.dart';
 import '../settings/settings_screen.dart';
 
 class NavigationShell extends StatefulWidget {
@@ -38,7 +39,14 @@ class _NavigationShellState extends State<NavigationShell> {
         controller: widget.controller,
         onOpenConsole: () => _selectTab(1),
       ),
-      ConsoleScreen(controller: widget.controller),
+      ConsoleScreen(
+        controller: widget.controller,
+        active: _selectedIndex == 1,
+      ),
+      ResourceScreen(
+        controller: widget.controller,
+        active: _selectedIndex == 2,
+      ),
       SettingsScreen(controller: widget.controller),
     ];
 
@@ -65,6 +73,11 @@ class _NavigationShellState extends State<NavigationShell> {
             icon: Icon(Icons.terminal_outlined),
             selectedIcon: Icon(Icons.terminal_rounded),
             label: 'Console',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.speed_outlined),
+            selectedIcon: Icon(Icons.speed_rounded),
+            label: 'System',
           ),
           NavigationDestination(
             icon: Icon(Icons.tune_outlined),
