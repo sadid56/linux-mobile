@@ -152,11 +152,10 @@ class LinuxController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final script = await rootBundle.loadString(activeProfile.bootstrapAsset);
       await _bridge.installDistro(
         distroId: activeProfile.id,
         rootfsUrl: activeProfile.rootfsUrl,
-        bootstrapScript: script,
+        bootstrapAsset: activeProfile.bootstrapAsset,
       );
       await refreshStatus();
     } on PlatformException catch (e) {

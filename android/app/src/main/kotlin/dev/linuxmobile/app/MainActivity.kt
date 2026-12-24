@@ -72,8 +72,8 @@ class MainActivity : FlutterActivity() {
                 "installDistro" -> {
                     val distroId = call.argument<String>("distroId")!!
                     val rootfsUrl = call.argument<String>("rootfsUrl")!!
-                    val bootstrapScript = call.argument<String>("bootstrapScript")!!
-                    engine.installDistro(distroId, rootfsUrl, bootstrapScript) { outcome ->
+                    val bootstrapAsset = call.argument<String>("bootstrapAsset")!!
+                    engine.installDistro(distroId, rootfsUrl, bootstrapAsset) { outcome ->
                         mainHandler.post {
                             runCatching {
                                 outcome.fold(

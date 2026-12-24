@@ -22,12 +22,12 @@ class LinuxBridge {
   Future<void> installDistro({
     required String distroId,
     required String rootfsUrl,
-    required String bootstrapScript,
+    required String bootstrapAsset,
   }) async {
     await _methodChannel.invokeMethod<void>('installDistro', {
       'distroId': distroId,
       'rootfsUrl': rootfsUrl,
-      'bootstrapScript': bootstrapScript,
+      'bootstrapAsset': bootstrapAsset,
     });
   }
 

@@ -24,6 +24,12 @@ android {
         }
     }
 
+    sourceSets {
+        getByName("main") {
+            assets.srcDir("../../scripts")
+        }
+    }
+
     packaging {
         jniLibs {
             useLegacyPackaging = true

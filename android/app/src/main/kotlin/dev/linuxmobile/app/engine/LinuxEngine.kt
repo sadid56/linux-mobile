@@ -71,7 +71,7 @@ class LinuxEngine private constructor(private val context: Context) {
     fun installDistro(
         distroId: String,
         rootfsUrl: String,
-        bootstrapScript: String,
+        bootstrapAsset: String,
         onComplete: (Result<Unit>) -> Unit,
     ) {
         if (installer.isInstalled(distroId)) {
@@ -94,7 +94,7 @@ class LinuxEngine private constructor(private val context: Context) {
         executor.execute {
             var outcome: Result<Unit> = Result.success(Unit)
             try {
-                installer.install(distroId, rootfsUrl, bootstrapScript)
+                installer.install(distroId, rootfsUrl, bootstrapAsset)
             } catch (t: Throwable) {
                 LogBus.progress("error", 0.0, t.message ?: "Install error")
                 outcome = Result.failure(t)

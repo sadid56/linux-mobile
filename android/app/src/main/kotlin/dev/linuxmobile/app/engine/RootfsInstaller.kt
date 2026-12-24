@@ -40,7 +40,7 @@ class RootfsInstaller(
             (dir.exists() && dir.listFiles()?.isNotEmpty() == true)
     }
 
-    fun install(distroId: String, rootfsUrl: String, bootstrapScript: String) {
+    fun install(distroId: String, rootfsUrl: String, bootstrapAsset: String) {
         if (isInstalled(distroId)) {
             LogBus.log("Arch Linux + GNOME Mobile is already installed")
             LogBus.progress("ready", 1.0, "Arch Linux + GNOME Mobile already installed")
@@ -51,6 +51,10 @@ class RootfsInstaller(
         val missing = builder.missingBinaries()
         if (missing.isNotEmpty()) {
             throw IllegalStateException("Missing ARM64 binaries: ${missing.joinToString(", ")}")
+        }
+
+        val bootstrapScript = context.assets.open(bootstrapAsset).bufferedReader().use {
+            it.readText()
         }
 
         val targetDir = distroDir(distroId)

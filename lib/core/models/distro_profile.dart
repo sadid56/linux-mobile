@@ -24,7 +24,7 @@ class DistroProfile {
     tagline: 'Rolling release with GTK4 & Libadwaita touch apps',
     rootfsUrl:
         'http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz',
-    bootstrapAsset: 'assets/scripts/bootstrap_arch_gnome.sh',
+    bootstrapAsset: 'bootstrap_arch_gnome.sh',
     available: true,
   );
 
