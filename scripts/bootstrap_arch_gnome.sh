@@ -15,8 +15,11 @@ elif ! grep -q '^ParallelDownloads' /etc/pacman.conf; then
   sed -i '/^\[options\]/a ParallelDownloads = 5' /etc/pacman.conf
 fi
 
-pacman-key --init
-pacman-key --populate archlinuxarm
+if [ ! -f /root/.lm_keyring_ready ]; then
+  pacman-key --init
+  pacman-key --populate archlinuxarm
+  touch /root/.lm_keyring_ready
+fi
 
 install_packages() {
   pacman -Syu --noconfirm --needed \

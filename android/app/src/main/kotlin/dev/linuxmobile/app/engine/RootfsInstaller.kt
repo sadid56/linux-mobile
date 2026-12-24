@@ -61,31 +61,43 @@ class RootfsInstaller(
         val targetDir = distroDir(distroId)
         val downloadsDir = File(context.filesDir, "downloads").apply { mkdirs() }
         val archiveFile = File(downloadsDir, "$distroId-rootfs.tar.gz")
+        val extractedMarker = File(targetDir, ".extracted")
+        val alreadyExtracted = targetDir.exists() &&
+            extractedMarker.exists() &&
+            File(targetDir, "usr").exists() &&
+            File(targetDir, "etc").exists()
 
-        if (targetDir.exists()) {
-            targetDir.deleteRecursively()
-        }
-        targetDir.mkdirs()
+        if (!alreadyExtracted) {
+            if (targetDir.exists()) {
+                targetDir.deleteRecursively()
+            }
+            targetDir.mkdirs()
 
-        if (!archiveFile.exists() || archiveFile.length() == 0L) {
-            downloadArchive(rootfsUrl, archiveFile)
+            if (!archiveFile.exists() || archiveFile.length() == 0L) {
+                downloadArchive(rootfsUrl, archiveFile)
+            } else {
+                val sizeMb = archiveFile.length() / (1024.0 * 1024.0)
+                LogBus.log(
+                    String.format(
+                        java.util.Locale.US,
+                        "Using cached rootfs archive (%.1f MB)",
+                        sizeMb,
+                    ),
+                )
+            }
+            extractArchive(archiveFile, targetDir)
+            extractedMarker.writeText("ok\n")
         } else {
-            val sizeMb = archiveFile.length() / (1024.0 * 1024.0)
-            LogBus.log(
-                String.format(
-                    java.util.Locale.US,
-                    "Using cached rootfs archive (%.1f MB)",
-                    sizeMb,
-                ),
-            )
+            LogBus.log("Resuming existing extracted rootfs")
+            reportProgress("extracting", EXTRACT_END, "Rootfs already extracted")
         }
-        extractArchive(archiveFile, targetDir)
 
         configureBaseFiles(targetDir)
         configureMirrorlist(targetDir)
         runBootstrap(targetDir, bootstrapScript)
 
         markerFile(distroId).writeText("ok\n")
+        extractedMarker.delete()
         archiveFile.delete()
         reportProgress("ready", 1.0, "Arch Linux + GNOME Mobile ready")
         LogBus.stateChanged()
