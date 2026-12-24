@@ -133,6 +133,7 @@ class RootfsInstaller(
                 val contentLength = connection.contentLengthLong
                 val totalBytes = if (contentLength > 0L) startOffset + contentLength else -1L
                 var downloaded = startOffset
+                val startTimeMs = System.currentTimeMillis()
 
                 BufferedInputStream(connection.inputStream).use { input ->
                     FileOutputStream(partFile, isResumed).use { output ->
@@ -144,7 +145,7 @@ class RootfsInstaller(
                             output.write(buffer, 0, read)
                             downloaded += read
                             val now = System.currentTimeMillis()
-                            if (now - lastReport >= 250) {
+                            if (now - lastReport >= 350) {
                                 lastReport = now
                                 val ratio = if (totalBytes > 0) {
                                     (downloaded.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0)
@@ -152,19 +153,36 @@ class RootfsInstaller(
                                     0.0
                                 }
                                 val downloadedMb = downloaded / (1024.0 * 1024.0)
+                                val elapsedSec = ((now - startTimeMs) / 1000.0).coerceAtLeast(0.5)
+                                val speedBytesPerSec = (downloaded - startOffset) / elapsedSec
+                                val speedMb = speedBytesPerSec / (1024.0 * 1024.0)
                                 val label = if (totalBytes > 0) {
                                     val totalMb = totalBytes / (1024.0 * 1024.0)
+                                    val remainingBytes = (totalBytes - downloaded).coerceAtLeast(0L)
+                                    val etaText = if (speedBytesPerSec > 1024.0) {
+                                        val etaSec = (remainingBytes / speedBytesPerSec).toLong()
+                                        if (etaSec >= 60) {
+                                            "~${etaSec / 60}m ${etaSec % 60}s"
+                                        } else {
+                                            "~${etaSec}s"
+                                        }
+                                    } else {
+                                        "..."
+                                    }
                                     String.format(
                                         java.util.Locale.US,
-                                        "Downloading rootfs (%.1f / %.1f MB)...",
+                                        "%.1f / %.1f MB · %.1f MB/s · %s left",
                                         downloadedMb,
                                         totalMb,
+                                        speedMb,
+                                        etaText,
                                     )
                                 } else {
                                     String.format(
                                         java.util.Locale.US,
-                                        "Downloading rootfs (%.1f MB)...",
+                                        "Downloading %.1f MB · %.1f MB/s",
                                         downloadedMb,
+                                        speedMb,
                                     )
                                 }
                                 LogBus.progress("downloading", ratio, label)
@@ -202,11 +220,17 @@ class RootfsInstaller(
     private fun extractArchive(archive: File, targetDir: File) {
         LogBus.progress("extracting", 0.5, "Extracting Arch rootfs...")
         val nativeLibDir = builder.prootBinary.parentFile?.absolutePath ?: ""
+        val busyboxLink = File(context.cacheDir, "busybox")
+        if (busyboxLink.exists() || java.nio.file.Files.isSymbolicLink(busyboxLink.toPath())) {
+            busyboxLink.delete()
+        }
+        android.system.Os.symlink(builder.busyboxBinary.absolutePath, busyboxLink.absolutePath)
+
         val pb = ProcessBuilder(
             builder.prootBinary.absolutePath,
             "--link2symlink",
             "-0",
-            builder.busyboxBinary.absolutePath,
+            busyboxLink.absolutePath,
             "tar",
             "-xzf",
             archive.absolutePath,
@@ -238,8 +262,17 @@ class RootfsInstaller(
 
     private fun configureBaseFiles(targetDir: File) {
         val etcDir = File(targetDir, "etc").apply { mkdirs() }
-        File(etcDir, "resolv.conf").writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n")
-        File(etcDir, "hosts").writeText("127.0.0.1 localhost\n::1 localhost\n")
+        val resolvFile = File(etcDir, "resolv.conf")
+        if (resolvFile.exists() || java.nio.file.Files.isSymbolicLink(resolvFile.toPath())) {
+            resolvFile.delete()
+        }
+        resolvFile.writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n")
+
+        val hostsFile = File(etcDir, "hosts")
+        if (hostsFile.exists() || java.nio.file.Files.isSymbolicLink(hostsFile.toPath())) {
+            hostsFile.delete()
+        }
+        hostsFile.writeText("127.0.0.1 localhost\n::1 localhost\n")
     }
 
     private fun runBootstrap(targetDir: File, scriptContent: String) {

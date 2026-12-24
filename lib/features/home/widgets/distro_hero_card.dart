@@ -136,7 +136,12 @@ class DistroHeroCard extends StatelessWidget {
                         ),
                   label: Text(
                     installing
-                        ? 'Installing...'
+                        ? switch (controller.installState) {
+                            DistroInstallState.downloading => 'Downloading...',
+                            DistroInstallState.extracting => 'Extracting...',
+                            DistroInstallState.bootstrapping => 'Setting up...',
+                            _ => 'Installing...',
+                          }
                         : snapshot.distroInstalled
                             ? (running ? 'Stop Session' : 'Start Session')
                             : 'Install Arch + GNOME',

@@ -25,12 +25,12 @@ class LinuxMobileApp extends StatelessWidget {
             final scheme = Theme.of(context).colorScheme;
             final isDark = scheme.brightness == Brightness.dark;
             final overlay = SystemUiOverlayStyle(
-              statusBarColor: scheme.surface,
+              statusBarColor: Colors.transparent,
               statusBarIconBrightness:
                   isDark ? Brightness.light : Brightness.dark,
               statusBarBrightness:
                   isDark ? Brightness.dark : Brightness.light,
-              systemNavigationBarColor: scheme.surfaceContainerLow,
+              systemNavigationBarColor: Colors.transparent,
               systemNavigationBarIconBrightness:
                   isDark ? Brightness.light : Brightness.dark,
               systemNavigationBarContrastEnforced: false,
