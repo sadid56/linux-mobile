@@ -1,0 +1,105 @@
+package dev.linuxmobile.app.engine
+
+import android.content.Context
+import java.io.File
+
+class ProotCommandBuilder(private val context: Context) {
+
+    private val nativeLibDir: File
+        get() = File(context.applicationInfo.nativeLibraryDir)
+
+    val prootBinary: File
+        get() = File(nativeLibDir, "libproot.so")
+
+    val busyboxBinary: File
+        get() = File(nativeLibDir, "libbusybox.so")
+
+    val loaderBinary: File
+        get() = File(nativeLibDir, "libproot_loader.so")
+
+    val sharedTmpDir: File
+        get() = File(context.filesDir, "shared_tmp").apply { mkdirs() }
+
+    fun missingBinaries(): List<String> {
+        val required = listOf("libproot.so", "libbusybox.so")
+        return required.filterNot { File(nativeLibDir, it).exists() }
+    }
+
+    fun buildProcess(
+        rootfsDir: File,
+        command: List<String>,
+        asRoot: Boolean = false,
+        displayConfig: Map<String, Any?> = emptyMap(),
+    ): ProcessBuilder {
+        val args = mutableListOf(
+            prootBinary.absolutePath,
+            "--link2symlink",
+            "-r", rootfsDir.absolutePath,
+            "-b", "/dev",
+            "-b", "/proc",
+            "-b", "/sys",
+            "-b", "${sharedTmpDir.absolutePath}:/tmp",
+            "-w", if (asRoot) "/root" else "/home/mobile",
+        )
+
+        if (asRoot) {
+            args.add("-0")
+        } else {
+            args.addAll(listOf("-i", "1050:1050"))
+        }
+
+        args.addAll(command)
+
+        val pb = ProcessBuilder(args)
+        pb.redirectErrorStream(true)
+
+        val env = pb.environment()
+        env["LD_LIBRARY_PATH"] = nativeLibDir.absolutePath
+        env["PROOT_TMP_DIR"] = File(context.cacheDir, "proot_tmp").apply { mkdirs() }.absolutePath
+        if (loaderBinary.exists()) {
+            env["PROOT_LOADER"] = loaderBinary.absolutePath
+        }
+        env["HOME"] = if (asRoot) "/root" else "/home/mobile"
+        env["USER"] = if (asRoot) "root" else "mobile"
+        env["TERM"] = "xterm-256color"
+        env["LANG"] = "C.UTF-8"
+        env["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        env["XDG_RUNTIME_DIR"] = "/tmp"
+        env["DBUS_SESSION_BUS_ADDRESS"] = DBUS_SESSION_ADDRESS
+        env["G_SLICE"] = "always-malloc"
+        env["ADW_DISABLE_PORTAL"] = "1"
+        env["GTK_CSD"] = "1"
+        env["MOZ_USE_XINPUT2"] = "1"
+
+        val displayTarget = (displayConfig["displayTarget"] as? String)
+            ?.takeIf { it.isNotBlank() && it != ":0" }
+            ?: "127.0.0.1:0"
+        val gdkScale = (displayConfig["gdkScale"] as? Number)?.toInt() ?: 2
+        val gpuMode = (displayConfig["gpuMode"] as? String) ?: "auto"
+        val audioEnabled = (displayConfig["audioEnabled"] as? Boolean) ?: true
+
+        env["DISPLAY"] = displayTarget
+        env["GDK_SCALE"] = gdkScale.toString()
+        env["QT_SCALE_FACTOR"] = gdkScale.toString()
+
+        if (audioEnabled) {
+            env["PULSE_SERVER"] = "127.0.0.1"
+        }
+
+        when (gpuMode) {
+            "software" -> env["LIBGL_ALWAYS_SOFTWARE"] = "1"
+            "turnip" -> {
+                env["MESA_LOADER_DRIVER_OVERRIDE"] = "zink"
+                env["TU_DEBUG"] = "noconform"
+            }
+            "virgl" -> env["GALLIUM_DRIVER"] = "virpipe"
+        }
+
+        return pb
+    }
+
+    companion object {
+        const val DBUS_SESSION_SOCKET = "/tmp/dbus-session"
+        const val DBUS_SESSION_ADDRESS = "unix:path=$DBUS_SESSION_SOCKET"
+    }
+}

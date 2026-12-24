@@ -1,0 +1,205 @@
+import 'package:flutter/material.dart';
+
+import '../../core/models/distro_profile.dart';
+import '../../core/models/linux_app.dart';
+import '../../core/state/linux_controller.dart';
+import 'widgets/distro_hero_card.dart';
+import 'widgets/gnome_app_grid.dart';
+import 'widgets/quick_controls_bar.dart';
+
+class HomeScreen extends StatelessWidget {
+  const HomeScreen({
+    super.key,
+    required this.controller,
+    required this.onOpenConsole,
+  });
+
+  final LinuxController controller;
+  final VoidCallback onOpenConsole;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final snapshot = controller.snapshot;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Linux Mobile'),
+        actions: [
+          IconButton(
+            onPressed: controller.refreshStatus,
+            icon: const Icon(Icons.refresh_rounded),
+            tooltip: 'Refresh status',
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: controller.refreshStatus,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+        children: [
+          if (!snapshot.binariesReady) ...[
+            _BannerCard(
+              icon: Icons.build_circle_outlined,
+              color: scheme.tertiaryContainer,
+              foreground: scheme.onTertiaryContainer,
+              title: 'Native ARM64 binaries required',
+              body: snapshot.missingBinaries.isEmpty
+                  ? 'Run scripts/fetch_binaries.sh before building the APK.'
+                  : 'Missing: ${snapshot.missingBinaries.join(', ')}',
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (controller.errorMessage != null) ...[
+            _BannerCard(
+              icon: Icons.error_outline_rounded,
+              color: scheme.errorContainer,
+              foreground: scheme.onErrorContainer,
+              title: 'Action needed',
+              body: controller.errorMessage!,
+            ),
+            const SizedBox(height: 12),
+          ],
+          DistroHeroCard(
+            controller: controller,
+            onOpenConsole: onOpenConsole,
+          ),
+          const SizedBox(height: 16),
+          QuickControlsBar(controller: controller),
+          const SizedBox(height: 24),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'GNOME Mobile Apps',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+              Text(
+                snapshot.distroInstalled ? '1-tap full-screen' : 'Install first',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          GnomeAppGrid(
+            apps: LinuxApp.gnomeMobileApps,
+            enabled: snapshot.distroInstalled && !controller.busy,
+            onLaunch: controller.launchApp,
+          ),
+          const SizedBox(height: 24),
+          Text(
+            'Distributions',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+          ),
+          const SizedBox(height: 10),
+          ...DistroProfile.catalog.map(
+            (distro) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Card(
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 6,
+                  ),
+                  leading: CircleAvatar(
+                    backgroundColor: distro.available
+                        ? scheme.primaryContainer
+                        : scheme.surfaceContainerHighest,
+                    child: Icon(
+                      distro.available
+                          ? Icons.check_rounded
+                          : Icons.schedule_rounded,
+                      color: distro.available
+                          ? scheme.onPrimaryContainer
+                          : scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  title: Text(
+                    '${distro.name} · ${distro.environmentName}',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(distro.tagline),
+                  trailing: distro.available
+                      ? Chip(
+                          label: const Text('Active'),
+                          visualDensity: VisualDensity.compact,
+                          backgroundColor: scheme.primaryContainer,
+                        )
+                      : Text(
+                          'Planned',
+                          style:
+                              Theme.of(context).textTheme.labelSmall?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BannerCard extends StatelessWidget {
+  const _BannerCard({
+    required this.icon,
+    required this.color,
+    required this.foreground,
+    required this.title,
+    required this.body,
+  });
+
+  final IconData icon;
+  final Color color;
+  final Color foreground;
+  final String title;
+  final String body;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: foreground, size: 22),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: foreground,
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  body,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: foreground,
+                      ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
