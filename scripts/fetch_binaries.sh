@@ -60,11 +60,21 @@ cp "$TALLOC_SO" "$DEST_DIR/libtalloc.so"
 
 cp "$WORK_DIR/busybox/data/data/com.termux/files/usr/bin/busybox" "$DEST_DIR/libbusybox.so"
 
+BUSYBOX_LIB="$(find "$WORK_DIR/busybox" -name 'libbusybox.so.*' -type f | head -n 1 || true)"
+if [ -n "$BUSYBOX_LIB" ]; then
+  BUSYBOX_LIB_NAME="$(basename "$BUSYBOX_LIB")"
+  cp "$BUSYBOX_LIB" "$DEST_DIR/libbusybox_core.so"
+fi
+
 if command -v patchelf >/dev/null 2>&1; then
   patchelf --replace-needed libtalloc.so.2 libtalloc.so "$DEST_DIR/libproot.so" || true
   patchelf --set-soname libtalloc.so "$DEST_DIR/libtalloc.so" || true
+  if [ -n "${BUSYBOX_LIB_NAME:-}" ] && [ -f "$DEST_DIR/libbusybox_core.so" ]; then
+    patchelf --replace-needed "$BUSYBOX_LIB_NAME" libbusybox_core.so "$DEST_DIR/libbusybox.so" || true
+    patchelf --set-soname libbusybox_core.so "$DEST_DIR/libbusybox_core.so" || true
+  fi
 else
-  echo "Note: install patchelf if libproot.so reports missing libtalloc.so.2 on Android."
+  echo "Warning: install patchelf (brew install patchelf) so libproot.so and libbusybox.so link properly on Android."
 fi
 
 chmod 755 "$DEST_DIR"/*.so

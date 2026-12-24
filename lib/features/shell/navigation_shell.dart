@@ -82,8 +82,8 @@ class _NavigationShellState extends State<NavigationShell> {
     setState(() => _selectedIndex = index);
     _pageController.animateToPage(
       index,
-      duration: const Duration(milliseconds: 260),
-      curve: Curves.easeOutCubic,
+      duration: const Duration(milliseconds: 160),
+      curve: Curves.easeOutQuart,
     );
   }
 }

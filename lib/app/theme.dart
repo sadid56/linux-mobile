@@ -7,7 +7,8 @@ class AppTheme {
     final scheme = ColorScheme.fromSeed(
       seedColor: _seed,
       brightness: Brightness.light,
-      surface: const Color(0xFFF6F7FA),
+      surface: const Color(0xFFF2F4F8),
+      surfaceContainerLow: Colors.white,
     );
     return _base(scheme);
   }
@@ -16,7 +17,8 @@ class AppTheme {
     final scheme = ColorScheme.fromSeed(
       seedColor: _seed,
       brightness: Brightness.dark,
-      surface: const Color(0xFF121418),
+      surface: const Color(0xFF141820),
+      surfaceContainerLow: const Color(0xFF1F2532),
     );
     return _base(scheme);
   }
@@ -44,7 +46,9 @@ class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(24),
           side: BorderSide(
-            color: scheme.outlineVariant.withValues(alpha: 0.45),
+            color: scheme.brightness == Brightness.dark
+                ? Colors.white.withValues(alpha: 0.08)
+                : scheme.outlineVariant.withValues(alpha: 0.45),
           ),
         ),
         margin: EdgeInsets.zero,
@@ -80,6 +84,20 @@ class AppTheme {
       chipTheme: ChipThemeData(
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
+        ),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          side: WidgetStatePropertyAll(
+            BorderSide(
+              color: scheme.outlineVariant.withValues(alpha: 0.45),
+            ),
+          ),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
         ),
       ),
     );

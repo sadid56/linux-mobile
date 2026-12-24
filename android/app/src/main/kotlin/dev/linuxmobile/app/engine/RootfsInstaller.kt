@@ -135,9 +135,9 @@ class RootfsInstaller(
                             if (now - lastReport >= 250) {
                                 lastReport = now
                                 val ratio = if (totalBytes > 0) {
-                                    (downloaded.toDouble() / totalBytes.toDouble()) * 0.45
+                                    (downloaded.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0)
                                 } else {
-                                    0.2
+                                    0.0
                                 }
                                 val downloadedMb = downloaded / (1024.0 * 1024.0)
                                 val label = if (totalBytes > 0) {
@@ -189,7 +189,11 @@ class RootfsInstaller(
 
     private fun extractArchive(archive: File, targetDir: File) {
         LogBus.progress("extracting", 0.5, "Extracting Arch rootfs...")
+        val nativeLibDir = builder.prootBinary.parentFile?.absolutePath ?: ""
         val pb = ProcessBuilder(
+            builder.prootBinary.absolutePath,
+            "--link2symlink",
+            "-0",
             builder.busyboxBinary.absolutePath,
             "tar",
             "-xzf",
@@ -199,13 +203,24 @@ class RootfsInstaller(
             "--exclude=dev/*",
         )
         pb.redirectErrorStream(true)
+        pb.environment()["LD_LIBRARY_PATH"] = nativeLibDir
+        pb.environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot_tmp").apply { mkdirs() }.absolutePath
+        if (builder.loaderBinary.exists()) {
+            pb.environment()["PROOT_LOADER"] = builder.loaderBinary.absolutePath
+        }
         val process = pb.start()
+        val tailErrors = ArrayDeque<String>()
         BufferedReader(InputStreamReader(process.inputStream)).useLines { lines ->
-            lines.forEach { LogBus.log(it) }
+            lines.forEach { line ->
+                LogBus.log(line)
+                if (tailErrors.size >= 5) tailErrors.removeFirst()
+                tailErrors.addLast(line)
+            }
         }
         val code = process.waitFor()
         if (code != 0) {
-            throw IllegalStateException("Rootfs extraction exited with code $code")
+            val detail = tailErrors.joinToString(" | ").ifBlank { "no output" }
+            throw IllegalStateException("Rootfs extraction failed (exit $code): $detail")
         }
     }
 

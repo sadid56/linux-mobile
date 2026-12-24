@@ -19,6 +19,7 @@ class QuickControlsBar extends StatelessWidget {
       child: Row(
         children: [
           FilterChip(
+            showCheckmark: false,
             avatar: Icon(
               isDirect ? Icons.touch_app_rounded : Icons.mouse_rounded,
               size: 18,
@@ -54,6 +55,7 @@ class QuickControlsBar extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           FilterChip(
+            showCheckmark: false,
             avatar: Icon(
               config.audioEnabled
                   ? Icons.volume_up_rounded
@@ -71,6 +73,7 @@ class QuickControlsBar extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           FilterChip(
+            showCheckmark: false,
             avatar: const Icon(Icons.crop_free_rounded, size: 18),
             label: const Text('Borderless'),
             selected: config.borderlessApps,
