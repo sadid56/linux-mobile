@@ -24,6 +24,25 @@ class RootfsInstaller(
     private val onProgress: ((String, Double, String) -> Unit)? = null,
 ) {
 
+    @Volatile
+    private var cancelled = false
+
+    @Volatile
+    private var activeProcess: Process? = null
+
+    @Volatile
+    private var activeConnection: HttpURLConnection? = null
+
+    fun cancel() {
+        cancelled = true
+        activeProcess?.destroy()
+        activeConnection?.disconnect()
+    }
+
+    private fun ensureNotCancelled() {
+        if (cancelled) throw IllegalStateException("Installation cancelled")
+    }
+
     fun distroDir(distroId: String): File = File(context.filesDir, "distros/$distroId")
 
     fun markerFile(distroId: String): File = File(distroDir(distroId), ".installed")
@@ -48,6 +67,7 @@ class RootfsInstaller(
             LogBus.stateChanged()
             return
         }
+        cancelled = false
 
         val missing = builder.missingBinaries()
         if (missing.isNotEmpty()) {
@@ -91,10 +111,12 @@ class RootfsInstaller(
             LogBus.log("Resuming existing extracted rootfs")
             reportProgress("extracting", EXTRACT_END, "Rootfs already extracted")
         }
+        ensureNotCancelled()
 
         configureBaseFiles(targetDir)
         configureMirrorlist(targetDir)
         runBootstrap(targetDir, bootstrapScript)
+        ensureNotCancelled()
 
         markerFile(distroId).writeText("ok\n")
         extractedMarker.delete()
@@ -115,6 +137,7 @@ class RootfsInstaller(
         var lastOverall = DOWNLOAD_START
 
         for (attempt in 1..maxAttempts) {
+            ensureNotCancelled()
             try {
                 val existingBytes = if (partFile.exists()) partFile.length() else 0L
                 if (attempt == 1 && existingBytes > 0L) {
@@ -180,12 +203,14 @@ class RootfsInstaller(
                 val totalBytes = if (contentLength > 0L) startOffset + contentLength else -1L
                 var downloaded = startOffset
                 val startTimeMs = System.currentTimeMillis()
+                activeConnection = connection
 
                 BufferedInputStream(connection.inputStream).use { input ->
                     FileOutputStream(partFile, isResumed).use { output ->
                         val buffer = ByteArray(64 * 1024)
                         var lastReport = 0L
                         while (true) {
+                            ensureNotCancelled()
                             val read = input.read(buffer)
                             if (read <= 0) break
                             output.write(buffer, 0, read)
@@ -235,6 +260,7 @@ class RootfsInstaller(
                         }
                     }
                 }
+                activeConnection = null
                 connection.disconnect()
 
                 if (destination.exists()) destination.delete()
@@ -244,6 +270,8 @@ class RootfsInstaller(
                 }
                 return
             } catch (e: java.io.IOException) {
+                activeConnection = null
+                if (cancelled) throw IllegalStateException("Installation cancelled", e)
                 LogBus.log("Download interrupted (attempt $attempt/$maxAttempts): ${e.message}")
                 if (attempt == maxAttempts) {
                     throw IllegalStateException(
@@ -263,6 +291,7 @@ class RootfsInstaller(
     }
 
     private fun extractArchive(archive: File, targetDir: File) {
+        ensureNotCancelled()
         val archiveBytes = archive.length().coerceAtLeast(1L)
         val totalMb = archiveBytes / (1024.0 * 1024.0)
         reportProgress(
@@ -296,6 +325,7 @@ class RootfsInstaller(
             pb.environment()["PROOT_LOADER"] = builder.loaderBinary.absolutePath
         }
         val process = pb.start()
+        activeProcess = process
 
         var writeError: Throwable? = null
         val writer = Thread {
@@ -307,6 +337,7 @@ class RootfsInstaller(
                         var lastReport = 0L
                         val startTimeMs = System.currentTimeMillis()
                         while (true) {
+                            if (cancelled) break
                             val read = input.read(buffer)
                             if (read <= 0) break
                             output.write(buffer, 0, read)
@@ -358,6 +389,8 @@ class RootfsInstaller(
         }
         val code = process.waitFor()
         writer.join()
+        activeProcess = null
+        ensureNotCancelled()
         if (code != 0) {
             val detail = tailErrors.joinToString(" | ").ifBlank { "no output" }
             throw IllegalStateException("Rootfs extraction failed (exit $code): $detail")
@@ -554,6 +587,7 @@ class RootfsInstaller(
     }
 
     private fun runBootstrap(targetDir: File, scriptContent: String) {
+        ensureNotCancelled()
         reportProgress(
             "bootstrapping",
             BOOTSTRAP_PROGRESS,
@@ -568,6 +602,7 @@ class RootfsInstaller(
             asRoot = true,
         )
         val process = pb.start()
+        activeProcess = process
         val startTimeMs = System.currentTimeMillis()
         val lastOutputMs = AtomicLong(System.currentTimeMillis())
         val lastActivityLine = AtomicReference<String?>(null)
@@ -682,6 +717,8 @@ class RootfsInstaller(
         }
         val exitCode = process.waitFor()
         heartbeat.interrupt()
+        activeProcess = null
+        ensureNotCancelled()
         scriptFile.delete()
         if (exitCode != 0) {
             throw IllegalStateException("Arch bootstrap exited with code $exitCode")

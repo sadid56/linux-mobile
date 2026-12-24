@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import dev.linuxmobile.app.MainActivity
+import dev.linuxmobile.app.engine.LinuxEngine
 
 class LinuxSessionService : Service() {
 
@@ -44,7 +45,16 @@ class LinuxSessionService : Service() {
                 acquireWakeLock()
             }
         }
-        return START_STICKY
+        return START_NOT_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        runCatching {
+            LinuxEngine.getInstance(applicationContext).shutdown()
+        }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {

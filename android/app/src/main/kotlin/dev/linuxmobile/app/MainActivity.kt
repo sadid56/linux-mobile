@@ -1,6 +1,7 @@
 package dev.linuxmobile.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
@@ -10,6 +11,7 @@ import android.os.Looper
 import android.view.View
 import dev.linuxmobile.app.engine.LinuxEngine
 import dev.linuxmobile.app.engine.LogBus
+import dev.linuxmobile.app.service.LinuxSessionService
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -45,6 +47,14 @@ class MainActivity : FlutterActivity() {
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
         }
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) {
+            runCatching { LinuxEngine.getInstance(applicationContext).shutdown() }
+            stopService(Intent(this, LinuxSessionService::class.java))
+        }
+        super.onDestroy()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

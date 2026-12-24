@@ -35,6 +35,10 @@ class LinuxEngine private constructor(private val context: Context) {
     @Volatile
     private var wmProcess: Process? = null
 
+    private val childProcesses = java.util.Collections.synchronizedSet(
+        mutableSetOf<Process>(),
+    )
+
     @Volatile
     private var activeAppName: String? = null
 
@@ -161,6 +165,7 @@ class LinuxEngine private constructor(private val context: Context) {
 
         val process = pb.start()
         wmProcess = process
+        childProcesses.add(process)
         activeAppName = "GNOME Mobile"
         startForegroundService("Arch + GNOME Mobile running")
 
@@ -168,6 +173,7 @@ class LinuxEngine private constructor(private val context: Context) {
             BufferedReader(InputStreamReader(process.inputStream)).useLines { lines ->
                 lines.forEach { LogBus.log("[session] $it") }
             }
+            childProcesses.remove(process)
             if (wmProcess === process) {
                 wmProcess = null
                 activeAppName = null
@@ -181,11 +187,57 @@ class LinuxEngine private constructor(private val context: Context) {
     }
 
     fun stopSession() {
-        wmProcess?.destroy()
+        val processes = synchronized(childProcesses) { childProcesses.toList() }
+        processes.forEach { runCatching { it.destroy() } }
+        childProcesses.clear()
+        killOtherAppProcesses()
         wmProcess = null
         activeAppName = null
         stopForegroundService()
         LogBus.log("Stopped Linux session")
+        LogBus.stateChanged()
+    }
+
+    private fun killOtherAppProcesses() {
+        val myPid = android.os.Process.myPid()
+        val myUid = android.os.Process.myUid()
+        try {
+            val entries = File("/proc").list() ?: return
+            for (entry in entries) {
+                if (!entry.all { it.isDigit() }) continue
+                val pid = entry.toIntOrNull() ?: continue
+                if (pid == myPid) continue
+                val uid = readProcessUid(pid) ?: continue
+                if (uid == myUid) {
+                    runCatching { android.os.Process.killProcess(pid) }
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun readProcessUid(pid: Int): Int? {
+        return try {
+            var uid: Int? = null
+            File("/proc/$pid/status").forEachLine { line ->
+                if (uid == null && line.startsWith("Uid:")) {
+                    uid = line.substringAfter("Uid:").trim()
+                        .split(Regex("\\s+")).firstOrNull()?.toIntOrNull()
+                }
+            }
+            uid
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun shutdown() {
+        stopSession()
+        installer.cancel()
+        installInProgress = false
+        installStage = null
+        installProgress = 0.0
+        installMessage = null
         LogBus.stateChanged()
     }
 
@@ -215,6 +267,7 @@ class LinuxEngine private constructor(private val context: Context) {
             )
 
             val process = pb.start()
+            childProcesses.add(process)
             activeAppName = appName
             LogBus.log("Launched $appName ($command)")
             LogBus.stateChanged()
@@ -222,6 +275,7 @@ class LinuxEngine private constructor(private val context: Context) {
             BufferedReader(InputStreamReader(process.inputStream)).useLines { lines ->
                 lines.forEach { LogBus.log("[$appName] $it") }
             }
+            childProcesses.remove(process)
             if (activeAppName == appName) {
                 activeAppName = null
                 LogBus.stateChanged()
@@ -460,12 +514,17 @@ class LinuxEngine private constructor(private val context: Context) {
                     asRoot = false,
                 )
                 val process = pb.start()
-                BufferedReader(InputStreamReader(process.inputStream)).useLines { lines ->
-                    lines.forEach { LogBus.log(it) }
-                }
-                val code = process.waitFor()
-                if (code != 0) {
-                    LogBus.log("[exit $code]")
+                childProcesses.add(process)
+                try {
+                    BufferedReader(InputStreamReader(process.inputStream)).useLines { lines ->
+                        lines.forEach { LogBus.log(it) }
+                    }
+                    val code = process.waitFor()
+                    if (code != 0) {
+                        LogBus.log("[exit $code]")
+                    }
+                } finally {
+                    childProcesses.remove(process)
                 }
             } catch (t: Throwable) {
                 LogBus.log("[error] ${t.message}")
