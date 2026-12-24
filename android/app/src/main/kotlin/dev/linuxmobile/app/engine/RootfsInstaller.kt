@@ -35,7 +35,18 @@ class RootfsInstaller(
         }
         targetDir.mkdirs()
 
-        downloadArchive(rootfsUrl, archiveFile)
+        if (!archiveFile.exists() || archiveFile.length() == 0L) {
+            downloadArchive(rootfsUrl, archiveFile)
+        } else {
+            val sizeMb = archiveFile.length() / (1024.0 * 1024.0)
+            LogBus.log(
+                String.format(
+                    java.util.Locale.US,
+                    "Using cached rootfs archive (%.1f MB)",
+                    sizeMb,
+                ),
+            )
+        }
         extractArchive(archiveFile, targetDir)
         archiveFile.delete()
 
