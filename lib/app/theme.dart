@@ -35,16 +35,18 @@ class AppTheme {
         elevation: 0,
         centerTitle: false,
         systemOverlayStyle: SystemUiOverlayStyle(
-          statusBarColor: scheme.surface,
+          statusBarColor: Colors.transparent,
           statusBarIconBrightness: scheme.brightness == Brightness.dark
               ? Brightness.light
               : Brightness.dark,
           statusBarBrightness: scheme.brightness,
-          systemNavigationBarColor: scheme.surfaceContainerLow,
+          systemStatusBarContrastEnforced: false,
+          systemNavigationBarColor: Colors.transparent,
           systemNavigationBarIconBrightness:
               scheme.brightness == Brightness.dark
                   ? Brightness.light
                   : Brightness.dark,
+          systemNavigationBarContrastEnforced: false,
         ),
         titleTextStyle: TextStyle(
           color: scheme.onSurface,

@@ -160,30 +160,53 @@ class SettingsScreen extends StatelessWidget {
           const SizedBox(height: 16),
           const _SectionLabel('Android 12+ Stability'),
           Card(
-            child: ListTile(
-              contentPadding: const EdgeInsets.all(16),
-              title: const Text(
-                'Disable Phantom Process Killer',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-              subtitle: const Padding(
-                padding: EdgeInsets.only(top: 6),
-                child: Text(
-                  'Prevents Android from terminating Linux with Signal 9 when more than 32 background processes spawn.',
+            child: Column(
+              children: [
+                ListTile(
+                  contentPadding: const EdgeInsets.all(16),
+                  title: const Text(
+                    'Disable Phantom Process Killer',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Prevents Android from terminating Linux with Signal 9 when more than 32 background processes spawn.',
+                    ),
+                  ),
+                  trailing: IconButton.filledTonal(
+                    onPressed: () {
+                      Clipboard.setData(
+                        const ClipboardData(text: _phantomFixCommand),
+                      );
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('ADB command copied')),
+                      );
+                    },
+                    icon: const Icon(Icons.copy_rounded),
+                    tooltip: 'Copy ADB command',
+                  ),
                 ),
-              ),
-              trailing: IconButton.filledTonal(
-                onPressed: () {
-                  Clipboard.setData(
-                    const ClipboardData(text: _phantomFixCommand),
-                  );
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('ADB command copied')),
-                  );
-                },
-                icon: const Icon(Icons.copy_rounded),
-                tooltip: 'Copy ADB command',
-              ),
+                const Divider(height: 1),
+                ListTile(
+                  contentPadding: const EdgeInsets.all(16),
+                  title: const Text(
+                    'Background Downloads',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Set battery usage to Unrestricted so installs keep running when you switch apps.',
+                    ),
+                  ),
+                  trailing: IconButton.filledTonal(
+                    onPressed: controller.openBatterySettings,
+                    icon: const Icon(Icons.battery_saver_rounded),
+                    tooltip: 'Open battery settings',
+                  ),
+                ),
+              ],
             ),
           ),
           if (controller.snapshot.distroInstalled) ...[

@@ -1,6 +1,7 @@
 package dev.linuxmobile.app.engine
 
 import android.content.Context
+import dev.linuxmobile.app.service.LinuxSessionService
 import java.io.BufferedInputStream
 import java.io.BufferedReader
 import java.io.File
@@ -67,7 +68,7 @@ class RootfsInstaller(
 
         markerFile(distroId).writeText("ok\n")
         archiveFile.delete()
-        LogBus.progress("ready", 1.0, "Arch Linux + GNOME Mobile ready")
+        reportProgress("ready", 1.0, "Arch Linux + GNOME Mobile ready")
         LogBus.stateChanged()
     }
 
@@ -80,6 +81,7 @@ class RootfsInstaller(
     private fun downloadArchive(urlString: String, destination: File) {
         val partFile = File(destination.parentFile, "${destination.name}.part")
         val maxAttempts = 5
+        var lastOverall = DOWNLOAD_START
 
         for (attempt in 1..maxAttempts) {
             try {
@@ -94,7 +96,7 @@ class RootfsInstaller(
                         ),
                     )
                 } else if (attempt == 1) {
-                    LogBus.progress("downloading", 0.02, "Downloading Arch Linux ARM rootfs...")
+                    reportProgress("downloading", 0.02, "Downloading Arch Linux ARM rootfs...")
                     LogBus.log("GET $urlString")
                 }
 
@@ -104,8 +106,8 @@ class RootfsInstaller(
 
                 while (true) {
                     connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 20_000
-                        readTimeout = 30_000
+                        connectTimeout = 15_000
+                        readTimeout = 15_000
                         instanceFollowRedirects = false
                         if (existingBytes > 0L) {
                             setRequestProperty("Range", "bytes=$existingBytes-")
@@ -167,6 +169,7 @@ class RootfsInstaller(
                                 }
                                 val overallProgress =
                                     DOWNLOAD_START + ratio * (DOWNLOAD_END - DOWNLOAD_START)
+                                lastOverall = overallProgress
                                 val downloadedMb = downloaded / (1024.0 * 1024.0)
                                 val elapsedSec = ((now - startTimeMs) / 1000.0).coerceAtLeast(0.5)
                                 val speedBytesPerSec = (downloaded - startOffset) / elapsedSec
@@ -196,7 +199,7 @@ class RootfsInstaller(
                                         speedMb,
                                     )
                                 }
-                                LogBus.progress("downloading", overallProgress, label)
+                                reportProgress("downloading", overallProgress, label)
                             }
                         }
                     }
@@ -217,10 +220,10 @@ class RootfsInstaller(
                         e,
                     )
                 }
-                val delayMs = attempt * 2000L
-                LogBus.progress(
+                val delayMs = attempt * 1500L
+                reportProgress(
                     "downloading",
-                    DOWNLOAD_START,
+                    lastOverall,
                     "Connection lost — retrying ($attempt/$maxAttempts)...",
                 )
                 Thread.sleep(delayMs)
@@ -231,7 +234,7 @@ class RootfsInstaller(
     private fun extractArchive(archive: File, targetDir: File) {
         val archiveBytes = archive.length().coerceAtLeast(1L)
         val totalMb = archiveBytes / (1024.0 * 1024.0)
-        LogBus.progress(
+        reportProgress(
             "extracting",
             EXTRACT_START,
             String.format(java.util.Locale.US, "Extracting 0%% · 0.0 / %.1f MB", totalMb),
@@ -292,7 +295,7 @@ class RootfsInstaller(
                                 }
                                 val writtenMb = written / (1024.0 * 1024.0)
                                 val overall = EXTRACT_START + ratio * (EXTRACT_END - EXTRACT_START)
-                                LogBus.progress(
+                                reportProgress(
                                     "extracting",
                                     overall,
                                     String.format(
@@ -334,6 +337,11 @@ class RootfsInstaller(
         }
     }
 
+    private fun reportProgress(stage: String, value: Double, message: String) {
+        LogBus.progress(stage, value, message)
+        LinuxSessionService.updateStatus(context, message)
+    }
+
     private fun formatDuration(totalSeconds: Long): String {
         val seconds = totalSeconds.coerceAtLeast(0L)
         return when {
@@ -367,7 +375,7 @@ class RootfsInstaller(
     }
 
     private fun configureMirrorlist(targetDir: File) {
-        LogBus.progress(
+        reportProgress(
             "bootstrapping",
             BOOTSTRAP_PROGRESS,
             "Selecting fastest Arch Linux ARM mirror...",
@@ -385,11 +393,13 @@ class RootfsInstaller(
             LogBus.log("Mirror probe failed, using default mirror.archlinuxarm.org")
             lines.add("Server = http://mirror.archlinuxarm.org/\$arch/\$repo")
         } else {
-            val (bestHost, bestMs) = ranked.first()
-            LogBus.log("Selected mirror: $bestHost (${bestMs} ms)")
-            ranked.take(5).forEach { (host, ms) ->
-                LogBus.log("  $host — ${ms} ms")
-                lines.add("Server = http://$host/\$arch/\$repo")
+            val best = ranked.first()
+            LogBus.log(
+                "Selected mirror: ${best.host} (${best.speedKbps} KB/s, ${best.latencyMs} ms)",
+            )
+            ranked.take(5).forEach { mirror ->
+                LogBus.log("  ${mirror.host} — ${mirror.speedKbps} KB/s, ${mirror.latencyMs} ms")
+                lines.add("Server = http://${mirror.host}/\$arch/\$repo")
             }
             lines.add("Server = http://mirror.archlinuxarm.org/\$arch/\$repo")
         }
@@ -434,54 +444,56 @@ class RootfsInstaller(
         }
     }
 
-    private fun rankMirrors(hosts: List<String>): List<Pair<String, Long>> {
+    private fun rankMirrors(hosts: List<String>): List<MirrorResult> {
         if (hosts.isEmpty()) return emptyList()
         val pool = Executors.newFixedThreadPool(6)
         return try {
             val futures = hosts.map { host ->
-                pool.submit(Callable {
-                    val latency = probeMirror(host)
-                    if (latency != null) host to latency else null
-                })
+                pool.submit(Callable { probeMirror(host) })
             }
             futures.mapNotNull { future ->
                 try {
-                    future.get(6, TimeUnit.SECONDS)
+                    future.get(8, TimeUnit.SECONDS)
                 } catch (_: Throwable) {
                     null
                 }
-            }.sortedBy { it.second }
+            }.sortedWith(
+                compareByDescending<MirrorResult> { it.speedKbps }
+                    .thenBy { it.latencyMs },
+            )
         } finally {
             pool.shutdownNow()
         }
     }
 
-    private fun probeMirror(host: String): Long? {
+    private fun probeMirror(host: String): MirrorResult? {
         val url = "http://$host/aarch64/core/core.db"
-        return probeUrl(url, "HEAD") ?: probeUrl(url, "GET", range = true)
-    }
-
-    private fun probeUrl(url: String, method: String, range: Boolean = false): Long? {
         return try {
             val start = System.nanoTime()
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = method
+                requestMethod = "GET"
                 connectTimeout = 4_000
-                readTimeout = 4_000
+                readTimeout = 5_000
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", "LinuxMobile/1.0")
-                if (range) setRequestProperty("Range", "bytes=0-0")
+                setRequestProperty("Range", "bytes=0-65535")
             }
             try {
                 val code = connection.responseCode
-                if (code in 200..399) {
-                    if (method == "GET") {
-                        connection.inputStream.use { it.read() }
+                if (code !in 200..399) return null
+                var bytesRead = 0L
+                connection.inputStream.use { input ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (bytesRead < 64 * 1024) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        bytesRead += read
                     }
-                    (System.nanoTime() - start) / 1_000_000L
-                } else {
-                    null
                 }
+                if (bytesRead <= 0L) return null
+                val elapsedMs = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
+                val speedKbps = (bytesRead * 1000L / elapsedMs) / 1024L
+                MirrorResult(host, elapsedMs, speedKbps)
             } finally {
                 connection.disconnect()
             }
@@ -491,7 +503,11 @@ class RootfsInstaller(
     }
 
     private fun runBootstrap(targetDir: File, scriptContent: String) {
-        LogBus.progress("bootstrapping", BOOTSTRAP_PROGRESS, "Installing GNOME Mobile apps via pacman...")
+        reportProgress(
+            "bootstrapping",
+            BOOTSTRAP_PROGRESS,
+            "Installing GNOME Mobile apps via pacman...",
+        )
         val scriptFile = File(targetDir, "tmp_bootstrap.sh")
         scriptFile.writeText(scriptContent)
 
@@ -502,23 +518,30 @@ class RootfsInstaller(
         )
         val process = pb.start()
         val startTimeMs = System.currentTimeMillis()
-        var lastReport = 0L
-        BufferedReader(InputStreamReader(process.inputStream)).useLines { lines ->
-            lines.forEach { line ->
-                LogBus.log(line)
-                val now = System.currentTimeMillis()
-                if (now - lastReport >= 500) {
-                    lastReport = now
-                    val elapsed = ((now - startTimeMs) / 1000L).coerceAtLeast(0L)
-                    LogBus.progress(
-                        "bootstrapping",
-                        BOOTSTRAP_PROGRESS,
-                        "Setting up GNOME Mobile apps... ${formatDuration(elapsed)} elapsed",
-                    )
+        val heartbeat = Thread {
+            while (process.isAlive) {
+                try {
+                    Thread.sleep(1000)
+                } catch (_: InterruptedException) {
+                    break
                 }
+                if (!process.isAlive) break
+                val elapsed = ((System.currentTimeMillis() - startTimeMs) / 1000L)
+                    .coerceAtLeast(0L)
+                reportProgress(
+                    "bootstrapping",
+                    BOOTSTRAP_PROGRESS,
+                    "Setting up GNOME Mobile apps... ${formatDuration(elapsed)} elapsed",
+                )
             }
         }
+        heartbeat.isDaemon = true
+        heartbeat.start()
+        BufferedReader(InputStreamReader(process.inputStream)).useLines { lines ->
+            lines.forEach { LogBus.log(it) }
+        }
         val exitCode = process.waitFor()
+        heartbeat.interrupt()
         scriptFile.delete()
         if (exitCode != 0) {
             throw IllegalStateException("Arch bootstrap exited with code $exitCode")
@@ -534,3 +557,9 @@ class RootfsInstaller(
         private const val MIRROR_LIST_URL = "https://archlinuxarm.org/data/mirrors/list"
     }
 }
+
+private data class MirrorResult(
+    val host: String,
+    val latencyMs: Long,
+    val speedKbps: Long,
+)

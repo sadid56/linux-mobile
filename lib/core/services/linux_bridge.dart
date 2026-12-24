@@ -71,6 +71,10 @@ class LinuxBridge {
     return _methodChannel.invokeMethod<String>('installTermuxX11');
   }
 
+  Future<void> openBatterySettings() async {
+    await _methodChannel.invokeMethod<void>('openBatterySettings');
+  }
+
   Future<void> setTouchMode(TouchInputMode mode) async {
     await _methodChannel.invokeMethod<void>('setTouchMode', {
       'mode': mode.code,

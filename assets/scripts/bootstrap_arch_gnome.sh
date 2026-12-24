@@ -9,6 +9,11 @@ sed -i 's/^CheckSpace/#CheckSpace/' /etc/pacman.conf
 if ! grep -q '^DisableSandbox' /etc/pacman.conf; then
   sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
 fi
+if grep -q '^#ParallelDownloads' /etc/pacman.conf; then
+  sed -i 's/^#ParallelDownloads.*/ParallelDownloads = 5/' /etc/pacman.conf
+elif ! grep -q '^ParallelDownloads' /etc/pacman.conf; then
+  sed -i '/^\[options\]/a ParallelDownloads = 5' /etc/pacman.conf
+fi
 
 pacman-key --init
 pacman-key --populate archlinuxarm

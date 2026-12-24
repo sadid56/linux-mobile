@@ -5,19 +5,24 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import dev.linuxmobile.app.MainActivity
 
 class LinuxSessionService : Service() {
+
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                releaseWakeLock()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
@@ -25,8 +30,8 @@ class LinuxSessionService : Service() {
             else -> {
                 val status = intent?.getStringExtra(EXTRA_STATUS)
                     ?: "Arch + GNOME Mobile running"
-                ensureChannel()
-                val notification = buildNotification(status)
+                ensureChannel(this)
+                val notification = buildNotification(this, status)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     startForeground(
                         NOTIFICATION_ID,
@@ -36,40 +41,32 @@ class LinuxSessionService : Service() {
                 } else {
                     startForeground(NOTIFICATION_ID, notification)
                 }
+                acquireWakeLock()
             }
         }
         return START_STICKY
     }
 
-    private fun ensureChannel() {
-        val manager = getSystemService(NotificationManager::class.java)
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "Linux Workspace",
-            NotificationManager.IMPORTANCE_LOW,
-        )
-        manager.createNotificationChannel(channel)
+    override fun onDestroy() {
+        releaseWakeLock()
+        super.onDestroy()
     }
 
-    private fun buildNotification(status: String): Notification {
-        val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        val powerManager = getSystemService(PowerManager::class.java)
+        wakeLock = powerManager.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK,
+            "LinuxMobile:background",
+        ).apply {
+            setReferenceCounted(false)
+            acquire()
         }
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            openIntent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
+    }
 
-        return Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("Linux Mobile")
-            .setContentText(status)
-            .setSmallIcon(android.R.drawable.ic_menu_manage)
-            .setContentIntent(pendingIntent)
-            .setOngoing(true)
-            .build()
+    private fun releaseWakeLock() {
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
     }
 
     companion object {
@@ -78,5 +75,43 @@ class LinuxSessionService : Service() {
         const val EXTRA_STATUS = "status"
         private const val CHANNEL_ID = "linux_mobile_session"
         private const val NOTIFICATION_ID = 4096
+
+        fun updateStatus(context: Context, status: String) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            ensureChannel(context)
+            manager.notify(NOTIFICATION_ID, buildNotification(context, status))
+        }
+
+        private fun ensureChannel(context: Context) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Linux Workspace",
+                NotificationManager.IMPORTANCE_LOW,
+            )
+            manager.createNotificationChannel(channel)
+        }
+
+        private fun buildNotification(context: Context, status: String): Notification {
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                0,
+                openIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+
+            return Notification.Builder(context, CHANNEL_ID)
+                .setContentTitle("Linux Mobile")
+                .setContentText(status)
+                .setSmallIcon(android.R.drawable.ic_menu_manage)
+                .setContentIntent(pendingIntent)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .build()
+        }
     }
 }

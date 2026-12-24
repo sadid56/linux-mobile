@@ -201,6 +201,15 @@ class LinuxController extends ChangeNotifier {
     }
   }
 
+  Future<void> openBatterySettings() async {
+    try {
+      await _bridge.openBatterySettings();
+    } on PlatformException catch (e) {
+      errorMessage = e.message ?? 'Could not open battery settings';
+      notifyListeners();
+    }
+  }
+
   Future<void> installTermuxX11() async {
     if (x11Installing) return;
     errorMessage = null;

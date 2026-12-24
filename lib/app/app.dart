@@ -30,12 +30,12 @@ class LinuxMobileApp extends StatelessWidget {
                   isDark ? Brightness.light : Brightness.dark,
               statusBarBrightness:
                   isDark ? Brightness.dark : Brightness.light,
+              systemStatusBarContrastEnforced: false,
               systemNavigationBarColor: Colors.transparent,
               systemNavigationBarIconBrightness:
                   isDark ? Brightness.light : Brightness.dark,
               systemNavigationBarContrastEnforced: false,
             );
-            SystemChrome.setSystemUIOverlayStyle(overlay);
             return AnnotatedRegion<SystemUiOverlayStyle>(
               value: overlay,
               child: child ?? const SizedBox.shrink(),

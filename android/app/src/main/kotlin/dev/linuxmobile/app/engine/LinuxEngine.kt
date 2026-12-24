@@ -223,6 +223,13 @@ class LinuxEngine(private val context: Context) {
         context.startActivity(intent)
     }
 
+    fun openBatterySettings() {
+        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
+
     fun installTermuxX11(): String {
         if (isPackageInstalled(TERMUX_X11_PACKAGE)) return "already"
         if (!context.packageManager.canRequestPackageInstalls()) {
@@ -235,16 +242,17 @@ class LinuxEngine(private val context: Context) {
             context.startActivity(intent)
             return "permission"
         }
+        startForegroundService("Downloading Termux:X11...")
         executor.execute { downloadAndInstallX11() }
         return "started"
     }
 
     private fun downloadAndInstallX11() {
         try {
-            LogBus.progress("x11", 0.0, "Fetching latest Termux:X11 release...")
+            reportX11Progress(0.0, "Fetching latest Termux:X11 release...")
             val apkUrl = fetchLatestX11ApkUrl()
             if (apkUrl == null) {
-                LogBus.progress("x11", 0.0, "Could not find a Termux:X11 APK release")
+                reportX11Progress(0.0, "Could not find a Termux:X11 APK release")
                 return
             }
             val apkFile = File(context.cacheDir, "termux-x11.apk")
@@ -254,8 +262,15 @@ class LinuxEngine(private val context: Context) {
             apkFile.delete()
         } catch (t: Throwable) {
             LogBus.log("Termux:X11 install error: ${t.message}")
-            LogBus.progress("x11", 0.0, "Termux:X11 install failed: ${t.message}")
+            reportX11Progress(0.0, "Termux:X11 install failed: ${t.message}")
+        } finally {
+            if (!isSessionRunning()) stopForegroundService()
         }
+    }
+
+    private fun reportX11Progress(ratio: Double, message: String) {
+        LogBus.progress("x11", ratio, message)
+        LinuxSessionService.updateStatus(context, message)
     }
 
     private fun fetchLatestX11ApkUrl(): String? {
@@ -339,7 +354,7 @@ class LinuxEngine(private val context: Context) {
                                     speedMb,
                                 )
                             }
-                            LogBus.progress("x11", ratio, label)
+                            reportX11Progress(ratio, label)
                         }
                     }
                 }
@@ -370,7 +385,7 @@ class LinuxEngine(private val context: Context) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
             val pendingIntent = PendingIntent.getBroadcast(context, sessionId, resultIntent, flags)
             session.commit(pendingIntent.intentSender)
-            LogBus.progress("x11", 1.0, "Opening Termux:X11 installer...")
+            reportX11Progress(1.0, "Opening Termux:X11 installer...")
         } finally {
             session.close()
         }

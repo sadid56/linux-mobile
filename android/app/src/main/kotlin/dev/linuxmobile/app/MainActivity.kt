@@ -2,10 +2,12 @@ package dev.linuxmobile.app
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import dev.linuxmobile.app.engine.LinuxEngine
 import dev.linuxmobile.app.engine.LogBus
 import io.flutter.embedding.android.FlutterActivity
@@ -21,6 +23,22 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                )
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -94,6 +112,10 @@ class MainActivity : FlutterActivity() {
                 }
                 "installTermuxX11" -> {
                     result.success(engine.installTermuxX11())
+                }
+                "openBatterySettings" -> {
+                    engine.openBatterySettings()
+                    result.success(null)
                 }
                 "setTouchMode" -> {
                     engine.setTouchMode(call.argument<String>("mode") ?: "direct")
