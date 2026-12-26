@@ -39,6 +39,21 @@ class ProotCommandBuilder(private val context: Context) {
         asRoot: Boolean = false,
         displayConfig: Map<String, Any?> = emptyMap(),
     ): ProcessBuilder {
+        val fakeProcDir = File(context.filesDir, "fake_proc").apply { mkdirs() }
+        val fakeStat = File(fakeProcDir, "stat")
+        if (!fakeStat.exists()) {
+            fakeStat.writeText(
+                "cpu  0 0 0 0 0 0 0 0 0 0\n" +
+                    "cpu0 0 0 0 0 0 0 0 0 0 0\n" +
+                    "intr 0\n" +
+                    "ctxt 0\n" +
+                    "btime 0\n" +
+                    "processes 1\n" +
+                    "procs_running 1\n" +
+                    "procs_blocked 0\n",
+            )
+        }
+
         val args = mutableListOf(
             prootBinary.absolutePath,
             "--link2symlink",
@@ -46,6 +61,7 @@ class ProotCommandBuilder(private val context: Context) {
             "-b", "/dev",
             "-b", "/proc",
             "-b", "/sys",
+            "-b", "${fakeStat.absolutePath}:/proc/stat",
             "-b", "${sharedTmpDir.absolutePath}:/tmp",
             "-w", if (asRoot) "/root" else "/home/mobile",
         )
@@ -90,6 +106,8 @@ class ProotCommandBuilder(private val context: Context) {
         env["G_SLICE"] = "always-malloc"
         env["ADW_DISABLE_PORTAL"] = "1"
         env["GTK_CSD"] = "1"
+        env["GTK_A11Y"] = "none"
+        env["GSK_RENDERER"] = "cairo"
         env["MOZ_USE_XINPUT2"] = "1"
 
         val displayTarget = (displayConfig["displayTarget"] as? String)
@@ -108,7 +126,7 @@ class ProotCommandBuilder(private val context: Context) {
         }
 
         when (gpuMode) {
-            "software" -> env["LIBGL_ALWAYS_SOFTWARE"] = "1"
+            "auto", "software" -> env["LIBGL_ALWAYS_SOFTWARE"] = "1"
             "turnip" -> {
                 env["MESA_LOADER_DRIVER_OVERRIDE"] = "zink"
                 env["TU_DEBUG"] = "noconform"

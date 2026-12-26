@@ -172,7 +172,8 @@ class LinuxEngine private constructor(private val context: Context) {
         }
         val initCmd =
             "rm -f $socketPath && dbus-daemon --session --address=unix:path=$socketPath --fork && " +
-                "${audioCmd}exec $sessionCmd"
+                "${audioCmd}xsetroot -solid '#1E1E2E' >/dev/null 2>&1 || true; " +
+                "exec $sessionCmd"
 
         val pb = builder.buildProcess(
             rootfsDir = installer.distroDir(distroId),
@@ -212,11 +213,18 @@ class LinuxEngine private constructor(private val context: Context) {
 
     fun stopSession() {
         val processes = synchronized(childProcesses) { childProcesses.toList() }
-        processes.forEach { runCatching { it.destroy() } }
+        processes.forEach { proc ->
+            runCatching { proc.destroy() }
+        }
+        processes.forEach { proc ->
+            runCatching {
+                if (proc.isAlive) proc.destroyForcibly()
+            }
+        }
         childProcesses.clear()
-        runCatching { x11ServerProcess?.destroy() }
+        runCatching { x11ServerProcess?.destroyForcibly() }
         x11ServerProcess = null
-        killOtherAppProcesses()
+        runCatching { File(builder.sharedTmpDir, ".X11-unix/X0").delete() }
         wmProcess = null
         activeAppName = null
         stopForegroundService()
