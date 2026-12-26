@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/models/runtime_state.dart';
 import '../../../core/state/linux_controller.dart';
+import 'distro_logo.dart';
 
 class DistroHeroCard extends StatelessWidget {
   const DistroHeroCard({
@@ -37,23 +38,10 @@ class DistroHeroCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                width: 48,
-                height: 48,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: running
-                      ? scheme.primaryContainer
-                      : const Color(0xFF1793D1).withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: CustomPaint(
-                  painter: _ArchLogoPainter(
-                    color: running
-                        ? scheme.onPrimaryContainer
-                        : const Color(0xFF1793D1),
-                  ),
-                ),
+              DistroLogo(
+                distroId: profile.id,
+                size: 48,
+                highlighted: running,
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -155,7 +143,7 @@ class DistroHeroCard extends StatelessWidget {
                           if (snapshot.distroInstalled) {
                             controller.toggleSession();
                           } else {
-                            controller.installArchGnome();
+                            controller.installActiveDistro();
                           }
                         },
                   icon: installing
@@ -187,7 +175,7 @@ class DistroHeroCard extends StatelessWidget {
                                 ? (snapshot.rootfsExtracted
                                     ? 'Continue Setup'
                                     : 'Resume Install')
-                                : 'Install Arch + GNOME'),
+                                : 'Install ${profile.name} + GNOME'),
                   ),
                 ),
               ),
@@ -252,44 +240,4 @@ class _StatusLine extends StatelessWidget {
       ),
     );
   }
-}
-
-class _ArchLogoPainter extends CustomPainter {
-  const _ArchLogoPainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill
-      ..isAntiAlias = true;
-
-    final path = Path()
-      ..moveTo(w * 0.50, 0)
-      ..cubicTo(w * 0.45, h * 0.14, w * 0.40, h * 0.25, w * 0.34, h * 0.37)
-      ..cubicTo(w * 0.38, h * 0.41, w * 0.43, h * 0.45, w * 0.50, h * 0.49)
-      ..cubicTo(w * 0.42, h * 0.46, w * 0.36, h * 0.43, w * 0.31, h * 0.41)
-      ..cubicTo(w * 0.21, h * 0.61, w * 0.11, h * 0.80, 0, h)
-      ..cubicTo(w * 0.15, h * 0.91, w * 0.27, h * 0.85, w * 0.37, h * 0.83)
-      ..cubicTo(w * 0.37, h * 0.79, w * 0.36, h * 0.75, w * 0.37, h * 0.70)
-      ..cubicTo(w * 0.38, h * 0.60, w * 0.44, h * 0.55, w * 0.50, h * 0.55)
-      ..cubicTo(w * 0.56, h * 0.55, w * 0.62, h * 0.60, w * 0.63, h * 0.70)
-      ..cubicTo(w * 0.64, h * 0.75, w * 0.63, h * 0.79, w * 0.63, h * 0.83)
-      ..cubicTo(w * 0.73, h * 0.85, w * 0.85, h * 0.91, w, h)
-      ..cubicTo(w * 0.89, h * 0.80, w * 0.79, h * 0.61, w * 0.69, h * 0.41)
-      ..cubicTo(w * 0.64, h * 0.43, w * 0.58, h * 0.46, w * 0.50, h * 0.49)
-      ..cubicTo(w * 0.57, h * 0.45, w * 0.62, h * 0.41, w * 0.66, h * 0.37)
-      ..cubicTo(w * 0.60, h * 0.25, w * 0.55, h * 0.14, w * 0.50, 0)
-      ..close();
-
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _ArchLogoPainter oldDelegate) =>
-      oldDelegate.color != color;
 }

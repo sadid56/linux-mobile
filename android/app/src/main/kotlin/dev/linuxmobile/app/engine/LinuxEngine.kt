@@ -35,6 +35,9 @@ class LinuxEngine private constructor(private val context: Context) {
     @Volatile
     private var wmProcess: Process? = null
 
+    @Volatile
+    private var x11ServerProcess: Process? = null
+
     private val childProcesses = java.util.Collections.synchronizedSet(
         mutableSetOf<Process>(),
     )
@@ -101,9 +104,15 @@ class LinuxEngine private constructor(private val context: Context) {
         bootstrapAsset: String,
         onComplete: (Result<Unit>) -> Unit,
     ) {
+        val label = when {
+            distroId.startsWith("debian") -> "Debian + GNOME Mobile"
+            distroId.startsWith("ubuntu") -> "Ubuntu + GNOME Mobile"
+            distroId.startsWith("fedora") -> "Fedora + GNOME Mobile"
+            else -> "Arch Linux + GNOME Mobile"
+        }
         if (installer.isInstalled(distroId)) {
-            LogBus.log("Arch Linux + GNOME Mobile is already installed")
-            LogBus.progress("ready", 1.0, "Arch Linux + GNOME Mobile already installed")
+            LogBus.log("$label is already installed")
+            LogBus.progress("ready", 1.0, "$label already installed")
             onComplete(Result.success(Unit))
             return
         }
@@ -116,8 +125,8 @@ class LinuxEngine private constructor(private val context: Context) {
         }
         installStage = "downloading"
         installProgress = 0.0
-        installMessage = "Preparing Arch Linux ARM installation..."
-        startForegroundService("Installing Arch Linux + GNOME...")
+        installMessage = "Preparing $label installation..."
+        startForegroundService("Installing $label...")
         executor.execute {
             var outcome: Result<Unit> = Result.success(Unit)
             try {
@@ -146,6 +155,11 @@ class LinuxEngine private constructor(private val context: Context) {
 
         applyPointerPrefs(config)
 
+        if (isPackageInstalled(TERMUX_X11_PACKAGE) && !isPortOpen("127.0.0.1", 6000)) {
+            startX11Server()
+            waitForPort("127.0.0.1", 6000, timeoutMs = 4000L)
+        }
+
         val borderless = (config["borderlessApps"] as? Boolean) ?: true
         val audioEnabled = (config["audioEnabled"] as? Boolean) ?: true
         val socketPath = ProotCommandBuilder.DBUS_SESSION_SOCKET
@@ -169,8 +183,14 @@ class LinuxEngine private constructor(private val context: Context) {
         val process = pb.start()
         wmProcess = process
         childProcesses.add(process)
+        val label = when {
+            distroId.startsWith("debian") -> "Debian + GNOME Mobile"
+            distroId.startsWith("ubuntu") -> "Ubuntu + GNOME Mobile"
+            distroId.startsWith("fedora") -> "Fedora + GNOME Mobile"
+            else -> "Arch + GNOME Mobile"
+        }
         activeAppName = "GNOME Mobile"
-        startForegroundService("Arch + GNOME Mobile running")
+        startForegroundService("$label running")
 
         executor.execute {
             BufferedReader(InputStreamReader(process.inputStream)).useLines { lines ->
@@ -185,7 +205,7 @@ class LinuxEngine private constructor(private val context: Context) {
             }
         }
 
-        LogBus.log("Started Arch + GNOME Mobile session")
+        LogBus.log("Started $label session")
         LogBus.stateChanged()
     }
 
@@ -193,12 +213,77 @@ class LinuxEngine private constructor(private val context: Context) {
         val processes = synchronized(childProcesses) { childProcesses.toList() }
         processes.forEach { runCatching { it.destroy() } }
         childProcesses.clear()
+        runCatching { x11ServerProcess?.destroy() }
+        x11ServerProcess = null
         killOtherAppProcesses()
         wmProcess = null
         activeAppName = null
         stopForegroundService()
         LogBus.log("Stopped Linux session")
         LogBus.stateChanged()
+    }
+
+    private fun startX11Server() {
+        try {
+            val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getApplicationInfo(
+                    TERMUX_X11_PACKAGE,
+                    PackageManager.ApplicationInfoFlags.of(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getApplicationInfo(TERMUX_X11_PACKAGE, 0)
+            }
+            val apkPath = appInfo.sourceDir
+            val pb = ProcessBuilder(
+                "/system/bin/app_process",
+                "/",
+                "--nice-name=termux-x11",
+                "$TERMUX_X11_PACKAGE.CmdEntryPoint",
+                ":0",
+                "-ac",
+                "-listen",
+                "tcp",
+            )
+            pb.redirectErrorStream(true)
+            pb.environment()["CLASSPATH"] = apkPath
+            pb.environment()["TMPDIR"] = builder.sharedTmpDir.absolutePath
+            pb.environment()["HOME"] = context.filesDir.absolutePath
+            val process = pb.start()
+            x11ServerProcess = process
+            childProcesses.add(process)
+            LogBus.log("Started embedded Termux:X11 server (:0, TCP 6000)")
+            executor.execute {
+                BufferedReader(InputStreamReader(process.inputStream)).useLines { lines ->
+                    lines.forEach { LogBus.log("[x11] $it") }
+                }
+                childProcesses.remove(process)
+                if (x11ServerProcess === process) {
+                    x11ServerProcess = null
+                }
+            }
+        } catch (t: Throwable) {
+            LogBus.log("[x11] Could not auto-start X11 server: ${t.message}")
+        }
+    }
+
+    private fun isPortOpen(host: String, port: Int, timeoutMs: Int = 250): Boolean {
+        return try {
+            java.net.Socket().use { socket ->
+                socket.connect(java.net.InetSocketAddress(host, port), timeoutMs)
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun waitForPort(host: String, port: Int, timeoutMs: Long) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (isPortOpen(host, port, 150)) return
+            Thread.sleep(150)
+        }
     }
 
     private fun killOtherAppProcesses() {
@@ -548,7 +633,13 @@ class LinuxEngine private constructor(private val context: Context) {
 
     private fun requireInstalled(distroId: String) {
         if (!installer.isInstalled(distroId)) {
-            throw IllegalStateException("Arch Linux is not installed yet")
+            val name = when {
+                distroId.startsWith("debian") -> "Debian"
+                distroId.startsWith("ubuntu") -> "Ubuntu"
+                distroId.startsWith("fedora") -> "Fedora"
+                else -> "Arch Linux"
+            }
+            throw IllegalStateException("$name is not installed yet")
         }
         val missing = builder.missingBinaries()
         if (missing.isNotEmpty()) {

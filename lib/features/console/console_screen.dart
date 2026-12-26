@@ -134,7 +134,7 @@ class _ConsoleScreenState extends State<ConsoleScreen>
               child: logs.isEmpty
                   ? const Center(
                       child: Text(
-                        'Arch Linux output & session logs appear here.',
+                        'Linux output & session logs appear here.',
                         style: TextStyle(
                           color: Color(0xFF8B949E),
                           fontFamily: 'monospace',
@@ -200,8 +200,8 @@ class _ConsoleScreenState extends State<ConsoleScreen>
                     style: const TextStyle(fontFamily: 'monospace'),
                     decoration: InputDecoration(
                       hintText: widget.controller.snapshot.distroInstalled
-                          ? 'Run command inside Arch...'
-                          : 'Install Arch Linux first',
+                          ? 'Run command inside ${widget.controller.activeProfile.name}...'
+                          : 'Install ${widget.controller.activeProfile.name} first',
                       filled: true,
                       fillColor: scheme.surfaceContainerLow,
                       border: OutlineInputBorder(

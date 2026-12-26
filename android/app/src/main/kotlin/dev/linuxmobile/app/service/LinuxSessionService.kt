@@ -30,7 +30,7 @@ class LinuxSessionService : Service() {
             }
             else -> {
                 val status = intent?.getStringExtra(EXTRA_STATUS)
-                    ?: "Arch + GNOME Mobile running"
+                    ?: "Debian + GNOME Mobile running"
                 ensureChannel(this)
                 val notification = buildNotification(this, status)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

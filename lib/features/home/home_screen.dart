@@ -4,6 +4,7 @@ import '../../core/models/distro_profile.dart';
 import '../../core/models/linux_app.dart';
 import '../../core/state/linux_controller.dart';
 import 'widgets/distro_hero_card.dart';
+import 'widgets/distro_logo.dart';
 import 'widgets/gnome_app_grid.dart';
 import 'widgets/quick_controls_bar.dart';
 
@@ -98,50 +99,62 @@ class HomeScreen extends StatelessWidget {
                 ),
           ),
           const SizedBox(height: 10),
-          ...DistroProfile.catalog.map(
-            (distro) => Padding(
+          ...DistroProfile.catalog.map((distro) {
+            final isActive = distro.id == controller.activeProfile.id;
+            return Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Card(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  side: isActive
+                      ? BorderSide(
+                          color: DistroLogo.brandColorFor(distro.id)
+                              .withValues(alpha: 0.45),
+                          width: 1.2,
+                        )
+                      : BorderSide.none,
+                ),
                 child: ListTile(
+                  onTap: controller.isInstalling || controller.busy
+                      ? null
+                      : () => controller.selectDistro(distro),
                   contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
+                    horizontal: 14,
                     vertical: 6,
                   ),
-                  leading: CircleAvatar(
-                    backgroundColor: distro.available
-                        ? scheme.primaryContainer
-                        : scheme.surfaceContainerHighest,
-                    child: Icon(
-                      distro.available
-                          ? Icons.check_rounded
-                          : Icons.schedule_rounded,
-                      color: distro.available
-                          ? scheme.onPrimaryContainer
-                          : scheme.onSurfaceVariant,
-                    ),
+                  leading: DistroLogo(
+                    distroId: distro.id,
+                    size: 42,
+                    highlighted: isActive && snapshot.sessionRunning,
                   ),
                   title: Text(
                     '${distro.name} · ${distro.environmentName}',
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                   subtitle: Text(distro.tagline),
-                  trailing: distro.available
+                  trailing: isActive
                       ? Chip(
                           label: const Text('Active'),
                           visualDensity: VisualDensity.compact,
                           backgroundColor: scheme.primaryContainer,
                         )
-                      : Text(
-                          'Planned',
-                          style:
-                              Theme.of(context).textTheme.labelSmall?.copyWith(
-                                    color: scheme.onSurfaceVariant,
-                                  ),
+                      : FilledButton.tonal(
+                          onPressed: controller.isInstalling || controller.busy
+                              ? null
+                              : () => controller.selectAndInstallDistro(distro),
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 0,
+                            ),
+                          ),
+                          child: const Text('Install'),
                         ),
                 ),
               ),
-            ),
-          ),
+            );
+          }),
         ],
         ),
       ),

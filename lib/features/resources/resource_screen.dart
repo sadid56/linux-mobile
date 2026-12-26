@@ -396,7 +396,7 @@ class _DistrosCard extends StatelessWidget {
         children: [
           if (installed.isEmpty)
             Text(
-              'Install Arch Linux from the Workspace tab to see it here.',
+              'Install Debian from the Workspace tab to see it here.',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -506,7 +506,7 @@ class _LinuxCard extends StatelessWidget {
 
     return _ResourceCard(
       icon: Icons.terminal_rounded,
-      title: 'Arch Linux Desktop',
+      title: 'Linux Desktop',
       subtitle: linux.running
           ? (linux.activeApp == null
               ? 'Session running'

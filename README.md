@@ -1,6 +1,6 @@
 # Linux Mobile
 
-Mobile-first Linux workspace for Android built with Flutter (Material 3) and a Kotlin PRoot runtime. Ships with **Arch Linux + GNOME Mobile** (GTK4 / Libadwaita touch-adaptive apps) as the active environment, structured cleanly for additional distros later.
+Mobile-first Linux workspace for Android built with Flutter (Material 3) and a Kotlin PRoot runtime. Ships with **Debian + GNOME Mobile** (GTK4 / Libadwaita touch-adaptive apps) as the active environment, with Arch Linux and Ubuntu planned as optional distros.
 
 ## Build on PC
 
@@ -18,7 +18,7 @@ Mobile-first Linux workspace for Android built with Flutter (Material 3) and a K
 4. Resolve Dart packages and build:
    ```bash
    flutter pub get
-   flutter build apk --release
+   flutter build apk --release --target-platform android-arm64
    ```
 5. Install `build/app/outputs/flutter-apk/app-release.apk` along with **Termux:X11** on your Android device.
 
@@ -26,5 +26,5 @@ Mobile-first Linux workspace for Android built with Flutter (Material 3) and a K
 
 1. Open **Termux:X11** -> Preferences -> set Display resolution mode to **Scaled**. (Linux Mobile applies the **Direct touch** / **Trackpad** setting from its own touch toggle.)
 2. Open **Linux Mobile**. If Termux:X11 is missing, tap **Install Termux:X11** to fetch and install the latest release.
-3. Tap **Install Arch + GNOME**.
+3. Tap **Install Debian + GNOME**.
 4. Once ready, tap **Start Session** or launch any GNOME Mobile app directly from the grid.

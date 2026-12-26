@@ -17,7 +17,7 @@ class LinuxController extends ChangeNotifier {
   final LinuxBridge _bridge;
   StreamSubscription<Map<String, dynamic>>? _eventSub;
 
-  DistroProfile activeProfile = DistroProfile.archGnome;
+  DistroProfile activeProfile = DistroProfile.debianGnome;
   RuntimeSnapshot snapshot = const RuntimeSnapshot();
   DisplayConfig displayConfig = const DisplayConfig();
   DistroInstallState installState = DistroInstallState.notInstalled;
@@ -25,7 +25,7 @@ class LinuxController extends ChangeNotifier {
 
   double progress = 0;
   double x11Progress = 0;
-  String statusMessage = 'Ready to set up Arch Linux + GNOME Mobile';
+  String statusMessage = 'Ready to set up Debian + GNOME Mobile';
   String? errorMessage;
   bool busy = false;
   bool x11Installing = false;
@@ -82,6 +82,29 @@ class LinuxController extends ChangeNotifier {
       'dark' => ThemeMode.dark,
       _ => ThemeMode.system,
     };
+    activeProfile = DistroProfile.byId(prefs.getString('activeDistroId'));
+  }
+
+  Future<void> selectDistro(DistroProfile profile) async {
+    if (isInstalling || busy) return;
+    if (activeProfile.id == profile.id) return;
+    activeProfile = profile;
+    progress = 0;
+    errorMessage = null;
+    installState = DistroInstallState.notInstalled;
+    statusMessage = 'Ready to set up ${profile.name} + GNOME Mobile';
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('activeDistroId', profile.id);
+    await refreshStatus();
+  }
+
+  Future<void> selectAndInstallDistro(DistroProfile profile) async {
+    if (isInstalling || busy) return;
+    await selectDistro(profile);
+    if (!snapshot.distroInstalled) {
+      await installActiveDistro();
+    }
   }
 
   Future<void> updateDisplayConfig(DisplayConfig updated) async {
@@ -126,13 +149,13 @@ class LinuxController extends ChangeNotifier {
       if (snapshot.distroInstalled) {
         installState = DistroInstallState.ready;
         statusMessage = snapshot.sessionRunning
-            ? 'Arch + GNOME Mobile running'
-            : 'Arch + GNOME Mobile installed';
+            ? '${activeProfile.name} + GNOME Mobile running'
+            : '${activeProfile.name} + GNOME Mobile installed';
       } else if (snapshot.installInProgress) {
         installState = _stateForStage(snapshot.installStage);
         progress = snapshot.installProgress;
         statusMessage = snapshot.installMessage ??
-            'Installing Arch Linux + GNOME Mobile...';
+            'Installing ${activeProfile.name} + GNOME Mobile...';
       } else if (snapshot.installResumable) {
         if (installState == DistroInstallState.ready) {
           installState = DistroInstallState.notInstalled;
@@ -147,7 +170,7 @@ class LinuxController extends ChangeNotifier {
           installState == DistroInstallState.extracting ||
           installState == DistroInstallState.bootstrapping) {
         installState = DistroInstallState.notInstalled;
-        statusMessage = 'Ready to set up Arch Linux + GNOME Mobile';
+        statusMessage = 'Ready to set up ${activeProfile.name} + GNOME Mobile';
       }
       errorMessage = null;
     } on PlatformException catch (e) {
@@ -162,7 +185,7 @@ class LinuxController extends ChangeNotifier {
     return _bridge.getSystemStats(activeProfile.id);
   }
 
-  Future<void> installArchGnome() async {
+  Future<void> installActiveDistro() async {
     if (busy || isInstalling) return;
     if (snapshot.distroInstalled || installState == DistroInstallState.ready) {
       await refreshStatus();
@@ -172,7 +195,7 @@ class LinuxController extends ChangeNotifier {
     errorMessage = null;
     progress = 0;
     installState = DistroInstallState.downloading;
-    statusMessage = 'Preparing Arch Linux ARM installation...';
+    statusMessage = 'Preparing ${activeProfile.name} installation...';
     notifyListeners();
 
     try {
@@ -283,7 +306,7 @@ class LinuxController extends ChangeNotifier {
       if (distroId == activeProfile.id) {
         installState = DistroInstallState.notInstalled;
         progress = 0;
-        statusMessage = 'Arch Linux removed';
+        statusMessage = '${activeProfile.name} removed';
       }
       await refreshStatus();
     } on PlatformException catch (e) {
@@ -344,7 +367,7 @@ class LinuxController extends ChangeNotifier {
       await _bridge.removeDistro(activeProfile.id);
       installState = DistroInstallState.notInstalled;
       progress = 0;
-      statusMessage = 'Arch Linux removed';
+      statusMessage = '${activeProfile.name} removed';
       await refreshStatus();
     } on PlatformException catch (e) {
       errorMessage = e.message ?? 'Failed to remove distro';

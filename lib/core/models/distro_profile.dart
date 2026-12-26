@@ -17,11 +17,44 @@ class DistroProfile {
   final String bootstrapAsset;
   final bool available;
 
+  static const debianGnome = DistroProfile(
+    id: 'debian-gnome',
+    name: 'Debian',
+    environmentName: 'GNOME Mobile',
+    tagline: 'Fast, stable Trixie base with GTK4 & Libadwaita touch apps',
+    rootfsUrl:
+        'https://images.linuxcontainers.org/images/debian/trixie/arm64/default/',
+    bootstrapAsset: 'bootstrap_debian_gnome.sh',
+    available: true,
+  );
+
+  static const ubuntuGnome = DistroProfile(
+    id: 'ubuntu-gnome',
+    name: 'Ubuntu',
+    environmentName: 'GNOME Mobile',
+    tagline: 'Popular Noble 24.04 LTS base with wide app compatibility',
+    rootfsUrl:
+        'https://images.linuxcontainers.org/images/ubuntu/noble/arm64/default/',
+    bootstrapAsset: 'bootstrap_ubuntu_gnome.sh',
+    available: true,
+  );
+
+  static const fedoraGnome = DistroProfile(
+    id: 'fedora-gnome',
+    name: 'Fedora',
+    environmentName: 'GNOME Mobile',
+    tagline: 'Modern Fedora 43 base with fresh GNOME & Wayland stack',
+    rootfsUrl:
+        'https://images.linuxcontainers.org/images/fedora/43/arm64/default/',
+    bootstrapAsset: 'bootstrap_fedora_gnome.sh',
+    available: true,
+  );
+
   static const archGnome = DistroProfile(
     id: 'arch-gnome',
     name: 'Arch Linux',
     environmentName: 'GNOME Mobile',
-    tagline: 'Rolling release with GTK4 & Libadwaita touch apps',
+    tagline: 'Rolling release with latest packages & minimal base',
     rootfsUrl:
         'http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz',
     bootstrapAsset: 'bootstrap_arch_gnome.sh',
@@ -29,24 +62,16 @@ class DistroProfile {
   );
 
   static const catalog = <DistroProfile>[
+    debianGnome,
+    ubuntuGnome,
+    fedoraGnome,
     archGnome,
-    DistroProfile(
-      id: 'debian-gnome',
-      name: 'Debian',
-      environmentName: 'GNOME Mobile',
-      tagline: 'Stable base planned after Arch verification',
-      rootfsUrl: '',
-      bootstrapAsset: '',
-      available: false,
-    ),
-    DistroProfile(
-      id: 'ubuntu-gnome',
-      name: 'Ubuntu',
-      environmentName: 'GNOME Mobile',
-      tagline: 'LTS support planned for next milestone',
-      rootfsUrl: '',
-      bootstrapAsset: '',
-      available: false,
-    ),
   ];
+
+  static DistroProfile byId(String? id) {
+    return catalog.firstWhere(
+      (profile) => profile.id == id,
+      orElse: () => debianGnome,
+    );
+  }
 }

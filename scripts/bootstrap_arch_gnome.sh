@@ -4,10 +4,14 @@ set -eu
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export HOME=/root
 export LANG=C.UTF-8
+export TMPDIR=/tmp
 
 sed -i 's/^CheckSpace/#CheckSpace/' /etc/pacman.conf
 if ! grep -q '^DisableSandbox' /etc/pacman.conf; then
   sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
+fi
+if ! grep -q '^IgnorePkg' /etc/pacman.conf; then
+  sed -i '/^\[options\]/a IgnorePkg = linux-aarch64 linux-firmware linux-firmware-* mkinitcpio' /etc/pacman.conf
 fi
 if grep -q '^#ParallelDownloads' /etc/pacman.conf; then
   sed -i 's/^#ParallelDownloads.*/ParallelDownloads = 5/' /etc/pacman.conf
@@ -56,6 +60,7 @@ while true; do
   sleep 3
 done
 
+echo "Creating mobile user..."
 if ! getent group mobile >/dev/null 2>&1; then
   groupadd -g 1050 mobile
 fi

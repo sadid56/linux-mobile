@@ -276,7 +276,7 @@ class SettingsScreen extends StatelessWidget {
               ),
               onPressed: () => _confirmReset(context),
               icon: const Icon(Icons.delete_outline_rounded),
-              label: const Text('Remove Arch Linux Rootfs'),
+              label: Text('Remove ${controller.activeProfile.name} Rootfs'),
             ),
           ],
         ],
@@ -288,9 +288,9 @@ class SettingsScreen extends StatelessWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Remove Arch Linux?'),
-        content: const Text(
-          'This deletes the installed root filesystem and all files inside the Arch container.',
+        title: Text('Remove ${controller.activeProfile.name}?'),
+        content: Text(
+          'This deletes the installed root filesystem and all files inside the ${controller.activeProfile.name} container.',
         ),
         actions: [
           TextButton(

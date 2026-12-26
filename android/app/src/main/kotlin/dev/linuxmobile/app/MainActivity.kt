@@ -80,11 +80,11 @@ class MainActivity : FlutterActivity() {
         try {
             when (call.method) {
                 "getRuntimeSnapshot" -> {
-                    val distroId = call.argument<String>("distroId") ?: "arch-gnome"
+                    val distroId = call.argument<String>("distroId") ?: "debian-gnome"
                     result.success(engine.snapshot(distroId))
                 }
                 "getSystemStats" -> {
-                    val distroId = call.argument<String>("distroId") ?: "arch-gnome"
+                    val distroId = call.argument<String>("distroId") ?: "debian-gnome"
                     engine.getSystemStatsAsync(distroId) { stats ->
                         mainHandler.post {
                             runCatching { result.success(stats) }

@@ -61,18 +61,58 @@ class RootfsInstaller(
     fun hasPartialInstall(distroId: String): Boolean {
         if (isInstalled(distroId)) return false
         val downloadsDir = File(context.filesDir, "downloads")
-        val archive = File(downloadsDir, "$distroId-rootfs.tar.gz")
-        val part = File(downloadsDir, "$distroId-rootfs.tar.gz.part")
+        val archiveGz = File(downloadsDir, "$distroId-rootfs.tar.gz")
+        val archiveXz = File(downloadsDir, "$distroId-rootfs.tar.xz")
+        val partGz = File(downloadsDir, "$distroId-rootfs.tar.gz.part")
+        val partXz = File(downloadsDir, "$distroId-rootfs.tar.xz.part")
         val dir = distroDir(distroId)
-        return archive.exists() ||
-            part.exists() ||
+        return archiveGz.exists() ||
+            archiveXz.exists() ||
+            partGz.exists() ||
+            partXz.exists() ||
             (dir.exists() && dir.listFiles()?.isNotEmpty() == true)
     }
 
+    private fun isArch(distroId: String): Boolean = distroId.startsWith("arch")
+
+    private fun displayName(distroId: String): String = when {
+        distroId.startsWith("debian") -> "Debian + GNOME Mobile"
+        distroId.startsWith("ubuntu") -> "Ubuntu + GNOME Mobile"
+        distroId.startsWith("fedora") -> "Fedora + GNOME Mobile"
+        else -> "Arch Linux + GNOME Mobile"
+    }
+
+    private fun resolveRootfsUrl(rawUrl: String): String {
+        if (!rawUrl.endsWith("/")) return rawUrl
+        val connection = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 15_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "LinuxMobile/1.0")
+        }
+        return try {
+            if (connection.responseCode !in 200..299) {
+                throw IllegalStateException("Could not list rootfs versions (HTTP ${connection.responseCode})")
+            }
+            val html = connection.inputStream.bufferedReader().use { it.readText() }
+            val latest = Regex("""\d{8}_\d{2}:\d{2}""")
+                .findAll(html)
+                .map { it.value }
+                .distinct()
+                .sorted()
+                .lastOrNull()
+                ?: throw IllegalStateException("No Debian ARM64 rootfs snapshot found")
+            "${rawUrl}${latest}/rootfs.tar.xz"
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     fun install(distroId: String, rootfsUrl: String, bootstrapAsset: String) {
+        val label = displayName(distroId)
         if (isInstalled(distroId)) {
-            LogBus.log("Arch Linux + GNOME Mobile is already installed")
-            LogBus.progress("ready", 1.0, "Arch Linux + GNOME Mobile already installed")
+            LogBus.log("$label is already installed")
+            LogBus.progress("ready", 1.0, "$label already installed")
             LogBus.stateChanged()
             return
         }
@@ -89,7 +129,9 @@ class RootfsInstaller(
 
         val targetDir = distroDir(distroId)
         val downloadsDir = File(context.filesDir, "downloads").apply { mkdirs() }
-        val archiveFile = File(downloadsDir, "$distroId-rootfs.tar.gz")
+        val isXz = rootfsUrl.endsWith(".tar.xz") || rootfsUrl.endsWith("/")
+        val ext = if (isXz) "tar.xz" else "tar.gz"
+        val archiveFile = File(downloadsDir, "$distroId-rootfs.$ext")
         val extractedMarker = File(targetDir, ".extracted")
         val alreadyExtracted = targetDir.exists() &&
             extractedMarker.exists() &&
@@ -107,10 +149,11 @@ class RootfsInstaller(
 
             val cachedArchiveValid = archiveFile.exists() &&
                 archiveFile.length() > 0L &&
-                looksLikeGzip(archiveFile)
+                if (isXz) looksLikeXz(archiveFile) else looksLikeGzip(archiveFile)
             if (!cachedArchiveValid) {
                 if (archiveFile.exists()) archiveFile.delete()
-                downloadArchive(rootfsUrl, archiveFile)
+                val resolvedUrl = resolveRootfsUrl(rootfsUrl)
+                downloadArchive(resolvedUrl, archiveFile, label)
             } else {
                 val sizeMb = archiveFile.length() / (1024.0 * 1024.0)
                 LogBus.log(
@@ -123,7 +166,7 @@ class RootfsInstaller(
             }
             ensureStorageForExtraction(archiveFile)
             try {
-                extractArchive(archiveFile, targetDir)
+                extractArchive(archiveFile, targetDir, isXz)
             } catch (t: Throwable) {
                 if (!cancelled) {
                     LogBus.log(
@@ -147,19 +190,21 @@ class RootfsInstaller(
             bootstrapAttempt++
             ensureNotCancelled()
             try {
-                configureMirrorlist(targetDir)
-                runBootstrap(targetDir, bootstrapScript)
+                if (isArch(distroId)) {
+                    configureMirrorlist(targetDir)
+                }
+                runBootstrap(targetDir, bootstrapScript, distroId)
                 break
             } catch (e: Throwable) {
                 if (cancelled) throw e
                 if (bootstrapAttempt >= 2) throw e
                 LogBus.log(
-                    "Setup attempt $bootstrapAttempt failed — refreshing mirror and retrying...",
+                    "Setup attempt $bootstrapAttempt failed — retrying...",
                 )
                 reportProgress(
                     "bootstrapping",
                     BOOTSTRAP_PROGRESS,
-                    "Setup failed — retrying with a fresh mirror...",
+                    "Setup failed — retrying...",
                 )
             }
         }
@@ -168,7 +213,7 @@ class RootfsInstaller(
         markerFile(distroId).writeText("ok\n")
         extractedMarker.delete()
         archiveFile.delete()
-        reportProgress("ready", 1.0, "Arch Linux + GNOME Mobile ready")
+        reportProgress("ready", 1.0, "$label ready")
         LogBus.stateChanged()
     }
 
@@ -178,7 +223,7 @@ class RootfsInstaller(
         LogBus.stateChanged()
     }
 
-    private fun downloadArchive(urlString: String, destination: File) {
+    private fun downloadArchive(urlString: String, destination: File, labelName: String) {
         val partFile = File(destination.parentFile, "${destination.name}.part")
         val maxAttempts = 5
         var lastOverall = DOWNLOAD_START
@@ -197,7 +242,7 @@ class RootfsInstaller(
                         ),
                     )
                 } else if (attempt == 1) {
-                    reportProgress("downloading", 0.02, "Downloading Arch Linux ARM rootfs...")
+                    reportProgress("downloading", 0.02, "Downloading $labelName rootfs...")
                     LogBus.log("GET $urlString")
                 }
 
@@ -332,7 +377,7 @@ class RootfsInstaller(
         }
     }
 
-    private fun extractArchive(archive: File, targetDir: File) {
+    private fun extractArchive(archive: File, targetDir: File, isXz: Boolean = false) {
         ensureNotCancelled()
         val archiveBytes = archive.length().coerceAtLeast(1L)
         val totalMb = archiveBytes / (1024.0 * 1024.0)
@@ -348,13 +393,14 @@ class RootfsInstaller(
         }
         android.system.Os.symlink(builder.busyboxBinary.absolutePath, busyboxLink.absolutePath)
 
+        val tarFlag = if (isXz) "-xJf" else "-xzf"
         val pb = ProcessBuilder(
             builder.prootBinary.absolutePath,
             "--link2symlink",
             "-0",
             busyboxLink.absolutePath,
             "tar",
-            "-xzf",
+            tarFlag,
             "-",
             "-C",
             targetDir.absolutePath,
@@ -453,6 +499,23 @@ class RootfsInstaller(
         return try {
             FileInputStream(file).use { input ->
                 input.read() == 0x1f && input.read() == 0x8b
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun looksLikeXz(file: File): Boolean {
+        return try {
+            FileInputStream(file).use { input ->
+                val magic = ByteArray(6)
+                input.read(magic) == 6 &&
+                    magic[0] == 0xFD.toByte() &&
+                    magic[1] == 0x37.toByte() &&
+                    magic[2] == 0x7A.toByte() &&
+                    magic[3] == 0x58.toByte() &&
+                    magic[4] == 0x5A.toByte() &&
+                    magic[5] == 0x00.toByte()
             }
         } catch (_: Throwable) {
             false
@@ -680,12 +743,17 @@ class RootfsInstaller(
         }
     }
 
-    private fun runBootstrap(targetDir: File, scriptContent: String) {
+    private fun runBootstrap(targetDir: File, scriptContent: String, distroId: String) {
         ensureNotCancelled()
+        val pkgLabel = when {
+            distroId.startsWith("fedora") -> "dnf"
+            isArch(distroId) -> "pacman"
+            else -> "apt"
+        }
         reportProgress(
             "bootstrapping",
             BOOTSTRAP_PROGRESS,
-            "Installing GNOME apps via pacman...",
+            "Installing GNOME apps via $pkgLabel...",
         )
         val scriptFile = File(targetDir, "tmp_bootstrap.sh")
         scriptFile.writeText(scriptContent)
@@ -828,7 +896,9 @@ class RootfsInstaller(
         var total = 0L
         val syncDir = File(targetDir, "var/lib/pacman/sync")
         val cacheDir = File(targetDir, "var/cache/pacman/pkg")
-        for (dir in listOf(syncDir, cacheDir)) {
+        val aptListsDir = File(targetDir, "var/lib/apt/lists")
+        val aptCacheDir = File(targetDir, "var/cache/apt/archives")
+        for (dir in listOf(syncDir, cacheDir, aptListsDir, aptCacheDir)) {
             dir.listFiles()?.forEach { file ->
                 if (file.isFile) total += file.length()
             }
@@ -850,7 +920,10 @@ class RootfsInstaller(
             lower.contains("downloading") ||
             lower.contains("synchronizing") ||
             lower.contains("processing package changes") ||
-            lower.contains("loading package files")
+            lower.contains("loading package files") ||
+            lower.contains("unpacking ") ||
+            lower.contains("setting up ") ||
+            lower.contains("get:")
     }
 
     companion object {

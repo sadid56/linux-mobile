@@ -72,7 +72,20 @@ class ProotCommandBuilder(private val context: Context) {
         env["TERM"] = "xterm-256color"
         env["LANG"] = "C.UTF-8"
         env["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-        env["XDG_RUNTIME_DIR"] = "/tmp"
+        val runtimeDir = File(sharedTmpDir, "runtime-mobile").apply {
+            mkdirs()
+            setReadable(true, true)
+            setWritable(true, true)
+            setExecutable(true, true)
+        }
+        try {
+            android.system.Os.chmod(runtimeDir.absolutePath, 448) // 0700
+        } catch (_: Throwable) {
+        }
+        env["TMPDIR"] = "/tmp"
+        env["TEMP"] = "/tmp"
+        env["TMP"] = "/tmp"
+        env["XDG_RUNTIME_DIR"] = "/tmp/runtime-mobile"
         env["DBUS_SESSION_BUS_ADDRESS"] = DBUS_SESSION_ADDRESS
         env["G_SLICE"] = "always-malloc"
         env["ADW_DISABLE_PORTAL"] = "1"
