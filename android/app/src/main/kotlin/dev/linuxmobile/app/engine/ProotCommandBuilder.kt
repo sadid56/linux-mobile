@@ -93,8 +93,8 @@ class ProotCommandBuilder(private val context: Context) {
         env["MOZ_USE_XINPUT2"] = "1"
 
         val displayTarget = (displayConfig["displayTarget"] as? String)
-            ?.takeIf { it.isNotBlank() && it != ":0" }
-            ?: "127.0.0.1:0"
+            ?.takeIf { it.isNotBlank() }
+            ?: ":0"
         val gdkScale = (displayConfig["gdkScale"] as? Number)?.toInt() ?: 2
         val gpuMode = (displayConfig["gpuMode"] as? String) ?: "auto"
         val audioEnabled = (displayConfig["audioEnabled"] as? Boolean) ?: true

@@ -155,9 +155,10 @@ class LinuxEngine private constructor(private val context: Context) {
 
         applyPointerPrefs(config)
 
-        if (isPackageInstalled(TERMUX_X11_PACKAGE) && !isPortOpen("127.0.0.1", 6000)) {
-            startX11Server()
-            waitForPort("127.0.0.1", 6000, timeoutMs = 4000L)
+        val x11Socket = File(builder.sharedTmpDir, ".X11-unix/X0")
+        if (isPackageInstalled(TERMUX_X11_PACKAGE) && !isX11ServerAlive()) {
+            startX11Server(distroId)
+            waitForFile(x11Socket, timeoutMs = 5000L)
         }
 
         val borderless = (config["borderlessApps"] as? Boolean) ?: true
@@ -223,8 +224,12 @@ class LinuxEngine private constructor(private val context: Context) {
         LogBus.stateChanged()
     }
 
-    private fun startX11Server() {
+    private fun isX11ServerAlive(): Boolean = x11ServerProcess?.isAlive == true
+
+    private fun startX11Server(distroId: String) {
         try {
+            val x11Dir = File(builder.sharedTmpDir, ".X11-unix").apply { mkdirs() }
+            File(x11Dir, "X0").delete()
             val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 context.packageManager.getApplicationInfo(
                     TERMUX_X11_PACKAGE,
@@ -235,6 +240,7 @@ class LinuxEngine private constructor(private val context: Context) {
                 context.packageManager.getApplicationInfo(TERMUX_X11_PACKAGE, 0)
             }
             val apkPath = appInfo.sourceDir
+            val xkbDir = File(installer.distroDir(distroId), "usr/share/X11/xkb")
             val pb = ProcessBuilder(
                 "/system/bin/app_process",
                 "/",
@@ -242,17 +248,18 @@ class LinuxEngine private constructor(private val context: Context) {
                 "$TERMUX_X11_PACKAGE.CmdEntryPoint",
                 ":0",
                 "-ac",
-                "-listen",
-                "tcp",
             )
             pb.redirectErrorStream(true)
             pb.environment()["CLASSPATH"] = apkPath
             pb.environment()["TMPDIR"] = builder.sharedTmpDir.absolutePath
             pb.environment()["HOME"] = context.filesDir.absolutePath
+            if (xkbDir.exists()) {
+                pb.environment()["XKB_CONFIG_ROOT"] = xkbDir.absolutePath
+            }
             val process = pb.start()
             x11ServerProcess = process
             childProcesses.add(process)
-            LogBus.log("Started embedded Termux:X11 server (:0, TCP 6000)")
+            LogBus.log("Started embedded Termux:X11 server (:0, Unix socket)")
             executor.execute {
                 BufferedReader(InputStreamReader(process.inputStream)).useLines { lines ->
                     lines.forEach { LogBus.log("[x11] $it") }
@@ -267,23 +274,20 @@ class LinuxEngine private constructor(private val context: Context) {
         }
     }
 
-    private fun isPortOpen(host: String, port: Int, timeoutMs: Int = 250): Boolean {
-        return try {
-            java.net.Socket().use { socket ->
-                socket.connect(java.net.InetSocketAddress(host, port), timeoutMs)
-                true
-            }
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    private fun waitForPort(host: String, port: Int, timeoutMs: Long) {
+    private fun waitForFile(file: File, timeoutMs: Long) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
-            if (isPortOpen(host, port, 150)) return
+            if (file.exists()) {
+                LogBus.log("[x11] Socket ready: ${file.name}")
+                return
+            }
+            if (!isX11ServerAlive()) {
+                LogBus.log("[x11] Server exited before creating socket")
+                return
+            }
             Thread.sleep(150)
         }
+        LogBus.log("[x11] Timed out waiting for X11 socket ${file.name}")
     }
 
     private fun killOtherAppProcesses() {
