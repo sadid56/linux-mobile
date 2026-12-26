@@ -163,8 +163,36 @@ class LinuxEngine private constructor(private val context: Context) {
 
         val borderless = (config["borderlessApps"] as? Boolean) ?: true
         val audioEnabled = (config["audioEnabled"] as? Boolean) ?: true
+        val requestedDe = (config["desktopEnvironment"] as? String) ?: "xfce4"
         val socketPath = ProotCommandBuilder.DBUS_SESSION_SOCKET
-        val sessionCmd = if (borderless) "openbox --replace" else "sleep infinity"
+        val rootfsDir = installer.distroDir(distroId)
+        val hasXfce = File(rootfsDir, "usr/bin/startxfce4").exists()
+        val hasKde = File(rootfsDir, "usr/bin/startplasma-x11").exists()
+        val sessionCmd = when (requestedDe) {
+            "kde" -> {
+                if (hasKde) {
+                    "startplasma-x11"
+                } else {
+                    LogBus.log(
+                        "[de] KDE Plasma not installed yet — falling back. Install via Console: " +
+                            installHint(distroId, "kde"),
+                    )
+                    if (hasXfce) "startxfce4" else "openbox --replace"
+                }
+            }
+            "openbox" -> if (borderless) "openbox --replace" else "sleep infinity"
+            else -> {
+                if (hasXfce) {
+                    "startxfce4"
+                } else {
+                    LogBus.log(
+                        "[de] XFCE4 not installed yet — falling back. Install via Console: " +
+                            installHint(distroId, "xfce4"),
+                    )
+                    "openbox --replace"
+                }
+            }
+        }
         val audioCmd = if (audioEnabled) {
             "pulseaudio --daemonize=yes --exit-idle-time=-1 >/dev/null 2>&1 || true; "
         } else {
@@ -636,6 +664,15 @@ class LinuxEngine private constructor(private val context: Context) {
         stopSession()
         installer.remove(distroId)
         statsCollector.invalidateStorageSizes()
+    }
+
+    private fun installHint(distroId: String, de: String): String = when {
+        distroId.startsWith("fedora") ->
+            if (de == "kde") "sudo dnf install -y plasma-desktop" else "sudo dnf install -y xfce4-session xfce4-panel xfdesktop xfwm4 xfce4-terminal"
+        distroId.startsWith("arch") ->
+            if (de == "kde") "sudo pacman -S --noconfirm plasma-desktop konsole" else "sudo pacman -S --noconfirm xfce4 xfce4-terminal"
+        else ->
+            if (de == "kde") "sudo apt-get update && sudo apt-get install -y --no-install-recommends kde-plasma-desktop konsole" else "sudo apt-get update && sudo apt-get install -y --no-install-recommends xfce4 xfce4-terminal"
     }
 
     private fun isSessionRunning(): Boolean {

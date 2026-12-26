@@ -108,6 +108,8 @@ class ProotCommandBuilder(private val context: Context) {
         env["GTK_CSD"] = "1"
         env["GTK_A11Y"] = "none"
         env["GSK_RENDERER"] = "cairo"
+        env["XDG_SESSION_TYPE"] = "x11"
+        env["GDK_BACKEND"] = "x11"
         env["MOZ_USE_XINPUT2"] = "1"
 
         val displayTarget = (displayConfig["displayTarget"] as? String)

@@ -31,6 +31,8 @@ install_packages() {
     ca-certificates \
     dbus \
     dbus-x11 \
+    xfce4 \
+    xfce4-terminal \
     openbox \
     x11-xserver-utils \
     fonts-noto-core \

@@ -186,6 +186,7 @@ class _ResourceScreenState extends State<ResourceScreen>
               const SizedBox(height: 14),
               _DistrosCard(
                 stats: stats,
+                removingDistroId: widget.controller.removingDistroId,
                 onRemove: (profile) =>
                     _confirmRemoveDistro(profile, stats.linux.running),
               ),
@@ -369,10 +370,15 @@ class _AppCard extends StatelessWidget {
 }
 
 class _DistrosCard extends StatelessWidget {
-  const _DistrosCard({required this.stats, required this.onRemove});
+  const _DistrosCard({
+    required this.stats,
+    required this.onRemove,
+    required this.removingDistroId,
+  });
 
   final SystemStats stats;
   final ValueChanged<DistroProfile> onRemove;
+  final String? removingDistroId;
 
   @override
   Widget build(BuildContext context) {
@@ -446,7 +452,9 @@ class _DistrosCard extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                       OutlinedButton.icon(
-                        onPressed: () => onRemove(profile),
+                        onPressed: removingDistroId != null
+                            ? null
+                            : () => onRemove(profile),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: scheme.error,
                           side: BorderSide(
@@ -457,8 +465,21 @@ class _DistrosCard extends StatelessWidget {
                             vertical: 8,
                           ),
                         ),
-                        icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                        label: const Text('Uninstall'),
+                        icon: removingDistroId == profile.id
+                            ? SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: scheme.error,
+                                ),
+                              )
+                            : const Icon(Icons.delete_outline_rounded, size: 18),
+                        label: Text(
+                          removingDistroId == profile.id
+                              ? 'Removing...'
+                              : 'Uninstall',
+                        ),
                       ),
                     ],
                   ),

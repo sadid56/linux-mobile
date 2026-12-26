@@ -29,6 +29,7 @@ class LinuxController extends ChangeNotifier {
   String? errorMessage;
   bool busy = false;
   bool x11Installing = false;
+  String? removingDistroId;
 
   final List<String> _logs = <String>[];
   List<String> get logs => List.unmodifiable(_logs);
@@ -67,6 +68,8 @@ class LinuxController extends ChangeNotifier {
       scalePercent: prefs.getInt('scalePercent') ?? 200,
       touchMode: TouchInputMode.fromCode(prefs.getString('touchMode')),
       gpuMode: GpuMode.fromCode(prefs.getString('gpuMode')),
+      desktopEnvironment:
+          DesktopEnvironment.fromCode(prefs.getString('desktopEnvironment')),
       audioEnabled: prefs.getBool('audioEnabled') ?? true,
       borderlessApps: prefs.getBool('borderlessApps') ?? true,
       displayTarget: prefs.getString('displayTarget') ?? ':0',
@@ -123,6 +126,10 @@ class LinuxController extends ChangeNotifier {
     await prefs.setInt('scalePercent', updated.scalePercent);
     await prefs.setString('touchMode', updated.touchMode.code);
     await prefs.setString('gpuMode', updated.gpuMode.code);
+    await prefs.setString(
+      'desktopEnvironment',
+      updated.desktopEnvironment.code,
+    );
     await prefs.setBool('audioEnabled', updated.audioEnabled);
     await prefs.setBool('borderlessApps', updated.borderlessApps);
     await prefs.setString('displayTarget', updated.displayTarget);
@@ -300,6 +307,9 @@ class LinuxController extends ChangeNotifier {
   Future<void> removeDistro(String distroId) async {
     if (busy) return;
     busy = true;
+    removingDistroId = distroId;
+    statusMessage = 'Removing ${DistroProfile.byId(distroId).name}...';
+    _appendLog('Removing ${DistroProfile.byId(distroId).name} rootfs...');
     notifyListeners();
     try {
       await _bridge.removeDistro(distroId);
@@ -308,11 +318,14 @@ class LinuxController extends ChangeNotifier {
         progress = 0;
         statusMessage = '${activeProfile.name} removed';
       }
+      _appendLog('Removed ${DistroProfile.byId(distroId).name} rootfs');
       await refreshStatus();
     } on PlatformException catch (e) {
       errorMessage = e.message ?? 'Failed to remove distro';
+      _appendLog('[error] ${errorMessage!}');
     } finally {
       busy = false;
+      removingDistroId = null;
       notifyListeners();
     }
   }
@@ -360,21 +373,7 @@ class LinuxController extends ChangeNotifier {
   }
 
   Future<void> removeActiveDistro() async {
-    if (busy) return;
-    busy = true;
-    notifyListeners();
-    try {
-      await _bridge.removeDistro(activeProfile.id);
-      installState = DistroInstallState.notInstalled;
-      progress = 0;
-      statusMessage = '${activeProfile.name} removed';
-      await refreshStatus();
-    } on PlatformException catch (e) {
-      errorMessage = e.message ?? 'Failed to remove distro';
-    } finally {
-      busy = false;
-      notifyListeners();
-    }
+    await removeDistro(activeProfile.id);
   }
 
   void clearLogs() {

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/models/display_config.dart';
 import '../../core/models/distro_profile.dart';
 import '../../core/models/linux_app.dart';
 import '../../core/state/linux_controller.dart';
@@ -67,7 +68,45 @@ class HomeScreen extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           QuickControlsBar(controller: controller),
-          const SizedBox(height: 24),
+          const SizedBox(height: 18),
+          Text(
+            'Desktop Environment',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<DesktopEnvironment>(
+              segments: const [
+                ButtonSegment(
+                  value: DesktopEnvironment.xfce4,
+                  label: Text('XFCE4'),
+                  icon: Icon(Icons.desktop_windows_rounded, size: 18),
+                ),
+                ButtonSegment(
+                  value: DesktopEnvironment.kde,
+                  label: Text('KDE'),
+                  icon: Icon(Icons.auto_awesome_rounded, size: 18),
+                ),
+                ButtonSegment(
+                  value: DesktopEnvironment.openbox,
+                  label: Text('Minimal'),
+                  icon: Icon(Icons.apps_rounded, size: 18),
+                ),
+              ],
+              selected: {controller.displayConfig.desktopEnvironment},
+              onSelectionChanged: (selection) {
+                controller.updateDisplayConfig(
+                  controller.displayConfig.copyWith(
+                    desktopEnvironment: selection.first,
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 22),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [

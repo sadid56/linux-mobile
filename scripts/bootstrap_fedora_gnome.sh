@@ -12,6 +12,12 @@ install_packages() {
   dnf install -y --setopt=install_weak_deps=False \
     ca-certificates \
     dbus-daemon \
+    xfce4-session \
+    xfce4-panel \
+    xfdesktop \
+    xfwm4 \
+    xfce4-settings \
+    xfce4-terminal \
     openbox \
     xsetroot \
     google-noto-sans-fonts \

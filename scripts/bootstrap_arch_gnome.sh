@@ -28,6 +28,8 @@ fi
 install_packages() {
   pacman -Syu --noconfirm --needed \
     dbus \
+    xfce4 \
+    xfce4-terminal \
     openbox \
     xorg-xsetroot \
     noto-fonts \

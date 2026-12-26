@@ -267,16 +267,32 @@ class SettingsScreen extends StatelessWidget {
               ],
             ),
           ),
-          if (controller.snapshot.distroInstalled) ...[
+          if (controller.snapshot.distroInstalled ||
+              controller.removingDistroId == controller.activeProfile.id) ...[
             const SizedBox(height: 20),
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
                 foregroundColor: scheme.error,
                 side: BorderSide(color: scheme.error.withValues(alpha: 0.5)),
               ),
-              onPressed: () => _confirmReset(context),
-              icon: const Icon(Icons.delete_outline_rounded),
-              label: Text('Remove ${controller.activeProfile.name} Rootfs'),
+              onPressed: controller.removingDistroId != null
+                  ? null
+                  : () => _confirmReset(context),
+              icon: controller.removingDistroId == controller.activeProfile.id
+                  ? SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: scheme.error,
+                      ),
+                    )
+                  : const Icon(Icons.delete_outline_rounded),
+              label: Text(
+                controller.removingDistroId == controller.activeProfile.id
+                    ? 'Removing ${controller.activeProfile.name}...'
+                    : 'Remove ${controller.activeProfile.name} Rootfs',
+              ),
             ),
           ],
         ],
