@@ -1,11 +1,9 @@
-import com.android.build.api.dsl.ApplicationExtension
-
 plugins {
     id("com.android.application")
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-extensions.configure<ApplicationExtension> {
+android {
     namespace = "dev.linuxmobile.app"
     compileSdk = 36
 
