@@ -149,11 +149,23 @@ class LinuxEngine private constructor(private val context: Context) {
         }
     }
 
+    fun startSessionAsync(
+        distroId: String,
+        config: Map<String, Any?>,
+        onComplete: (Result<Unit>) -> Unit,
+    ) {
+        executor.execute {
+            val outcome = runCatching { startSession(distroId, config) }
+            onComplete(outcome)
+        }
+    }
+
     fun startSession(distroId: String, config: Map<String, Any?>) {
         requireInstalled(distroId)
         stopSession()
 
         applyPointerPrefs(config)
+        disableXfceCompositing(installer.distroDir(distroId))
 
         val x11Socket = File(builder.sharedTmpDir, ".X11-unix/X0")
         if (isPackageInstalled(TERMUX_X11_PACKAGE) && !isX11ServerAlive()) {
@@ -168,6 +180,7 @@ class LinuxEngine private constructor(private val context: Context) {
         val rootfsDir = installer.distroDir(distroId)
         val hasXfce = File(rootfsDir, "usr/bin/startxfce4").exists()
         val hasKde = File(rootfsDir, "usr/bin/startplasma-x11").exists()
+        val hasGnome = File(rootfsDir, "usr/bin/gnome-session").exists()
         val sessionCmd = when (requestedDe) {
             "kde" -> {
                 if (hasKde) {
@@ -176,6 +189,17 @@ class LinuxEngine private constructor(private val context: Context) {
                     LogBus.log(
                         "[de] KDE Plasma not installed yet — falling back. Install via Console: " +
                             installHint(distroId, "kde"),
+                    )
+                    if (hasXfce) "startxfce4" else "openbox --replace"
+                }
+            }
+            "gnome" -> {
+                if (hasGnome) {
+                    "gnome-session"
+                } else {
+                    LogBus.log(
+                        "[de] GNOME Shell not installed yet — falling back. Install via Console: " +
+                            installHint(distroId, "gnome"),
                     )
                     if (hasXfce) "startxfce4" else "openbox --replace"
                 }
@@ -450,8 +474,36 @@ class LinuxEngine private constructor(private val context: Context) {
             putExtra("invertScrolling", invertScrolling.toString())
             putExtra("pointerCapture", pointerCapture.toString())
             putExtra("scaleTouchpad", scaleTouchpad.toString())
+            putExtra("displayResolutionMode", "scaled")
+            putExtra("fullscreen", "true")
+            putExtra("forceOrientation", "auto")
         }
         context.sendBroadcast(intent)
+    }
+
+    private fun disableXfceCompositing(rootfsDir: File) {
+        try {
+            val xfwmFile = File(
+                rootfsDir,
+                "home/mobile/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml",
+            )
+            xfwmFile.parentFile?.mkdirs()
+            if (!xfwmFile.exists()) {
+                xfwmFile.writeText(
+                    """<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfwm4" version="1.0">
+  <property name="general" type="empty">
+    <property name="use_compositing" type="bool" value="false"/>
+    <property name="vblank_mode" type="string" value="off"/>
+    <property name="box_move" type="bool" value="true"/>
+    <property name="box_resize" type="bool" value="true"/>
+  </property>
+</channel>
+""",
+                )
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     fun openX11Install() {
@@ -667,12 +719,21 @@ class LinuxEngine private constructor(private val context: Context) {
     }
 
     private fun installHint(distroId: String, de: String): String = when {
-        distroId.startsWith("fedora") ->
-            if (de == "kde") "sudo dnf install -y plasma-desktop" else "sudo dnf install -y xfce4-session xfce4-panel xfdesktop xfwm4 xfce4-terminal"
-        distroId.startsWith("arch") ->
-            if (de == "kde") "sudo pacman -S --noconfirm plasma-desktop konsole" else "sudo pacman -S --noconfirm xfce4 xfce4-terminal"
-        else ->
-            if (de == "kde") "sudo apt-get update && sudo apt-get install -y --no-install-recommends kde-plasma-desktop konsole" else "sudo apt-get update && sudo apt-get install -y --no-install-recommends xfce4 xfce4-terminal"
+        distroId.startsWith("fedora") -> when (de) {
+            "kde" -> "sudo dnf install -y plasma-desktop"
+            "gnome" -> "sudo dnf install -y gnome-shell gnome-session"
+            else -> "sudo dnf install -y xfce4-session xfce4-panel xfdesktop xfwm4 xfce4-terminal"
+        }
+        distroId.startsWith("arch") -> when (de) {
+            "kde" -> "sudo pacman -S --noconfirm plasma-desktop konsole"
+            "gnome" -> "sudo pacman -S --noconfirm gnome-shell gnome-session"
+            else -> "sudo pacman -S --noconfirm xfce4 xfce4-terminal"
+        }
+        else -> when (de) {
+            "kde" -> "sudo apt-get update && sudo apt-get install -y --no-install-recommends kde-plasma-desktop konsole"
+            "gnome" -> "sudo apt-get update && sudo apt-get install -y --no-install-recommends gnome-core"
+            else -> "sudo apt-get update && sudo apt-get install -y --no-install-recommends xfce4 xfce4-terminal"
+        }
     }
 
     private fun isSessionRunning(): Boolean {

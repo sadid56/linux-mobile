@@ -113,8 +113,16 @@ class MainActivity : FlutterActivity() {
                 "startSession" -> {
                     val distroId = call.argument<String>("distroId")!!
                     val config = call.argument<Map<String, Any?>>("config") ?: emptyMap()
-                    engine.startSession(distroId, config)
-                    result.success(null)
+                    engine.startSessionAsync(distroId, config) { outcome ->
+                        mainHandler.post {
+                            runCatching {
+                                outcome.fold(
+                                    onSuccess = { result.success(null) },
+                                    onFailure = { result.error("SESSION_ERROR", it.message, null) },
+                                )
+                            }
+                        }
+                    }
                 }
                 "stopSession" -> {
                     engine.stopSession()

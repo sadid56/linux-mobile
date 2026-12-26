@@ -20,8 +20,8 @@ class DistroProfile {
   static const debianGnome = DistroProfile(
     id: 'debian-gnome',
     name: 'Debian',
-    environmentName: 'GNOME Mobile',
-    tagline: 'Fast, stable Trixie base with GTK4 & Libadwaita touch apps',
+    environmentName: 'Linux Desktop',
+    tagline: 'Fast, stable Trixie ARM64 base',
     rootfsUrl:
         'https://images.linuxcontainers.org/images/debian/trixie/arm64/default/',
     bootstrapAsset: 'bootstrap_debian_gnome.sh',
@@ -31,8 +31,8 @@ class DistroProfile {
   static const ubuntuGnome = DistroProfile(
     id: 'ubuntu-gnome',
     name: 'Ubuntu',
-    environmentName: 'GNOME Mobile',
-    tagline: 'Popular Noble 24.04 LTS base with wide app compatibility',
+    environmentName: 'Linux Desktop',
+    tagline: 'Popular Noble 24.04 LTS ARM64 base',
     rootfsUrl:
         'https://images.linuxcontainers.org/images/ubuntu/noble/arm64/default/',
     bootstrapAsset: 'bootstrap_ubuntu_gnome.sh',
@@ -42,8 +42,8 @@ class DistroProfile {
   static const fedoraGnome = DistroProfile(
     id: 'fedora-gnome',
     name: 'Fedora',
-    environmentName: 'GNOME Mobile',
-    tagline: 'Modern Fedora 43 base with fresh GNOME & Wayland stack',
+    environmentName: 'Linux Desktop',
+    tagline: 'Modern Fedora 43 ARM64 base',
     rootfsUrl:
         'https://images.linuxcontainers.org/images/fedora/43/arm64/default/',
     bootstrapAsset: 'bootstrap_fedora_gnome.sh',
@@ -53,8 +53,8 @@ class DistroProfile {
   static const archGnome = DistroProfile(
     id: 'arch-gnome',
     name: 'Arch Linux',
-    environmentName: 'GNOME Mobile',
-    tagline: 'Rolling release with latest packages & minimal base',
+    environmentName: 'Linux Desktop',
+    tagline: 'Rolling release ARM64 base',
     rootfsUrl:
         'http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz',
     bootstrapAsset: 'bootstrap_arch_gnome.sh',

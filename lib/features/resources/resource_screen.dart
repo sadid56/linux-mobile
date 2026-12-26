@@ -163,7 +163,7 @@ class _ResourceScreenState extends State<ResourceScreen>
       body: RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+          padding: const EdgeInsets.fromLTRB(18, 6, 18, 32),
           children: [
             if (_error != null) ...[
               _ErrorCard(message: _error!),
@@ -175,6 +175,8 @@ class _ResourceScreenState extends State<ResourceScreen>
                 child: Center(child: CircularProgressIndicator()),
               )
             else ...[
+              _OverviewStrip(stats: stats),
+              const SizedBox(height: 14),
               _DeviceCard(stats: stats),
               const SizedBox(height: 14),
               _AppCard(
@@ -431,7 +433,7 @@ class _DistrosCard extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '${profile.name} · ${profile.environmentName}',
+                              profile.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context)
@@ -458,10 +460,11 @@ class _DistrosCard extends StatelessWidget {
                         style: OutlinedButton.styleFrom(
                           foregroundColor: scheme.error,
                           side: BorderSide(
-                            color: scheme.error.withValues(alpha: 0.5),
+                            color: scheme.error.withValues(alpha: 0.45),
                           ),
+                          shape: const StadiumBorder(),
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
+                            horizontal: 14,
                             vertical: 8,
                           ),
                         ),
@@ -675,6 +678,105 @@ class _PressureInfo {
   final IconData icon;
 }
 
+class _OverviewStrip extends StatelessWidget {
+  const _OverviewStrip({required this.stats});
+
+  final SystemStats stats;
+
+  @override
+  Widget build(BuildContext context) {
+    final device = stats.device;
+    final ramPct = device.ramTotalMb > 0
+        ? '${((device.ramUsedMb / device.ramTotalMb) * 100).round()}%'
+        : '—';
+    final storageFree = '${device.storageFreeGb.toStringAsFixed(1)} GB';
+    final battery = device.batteryPercent >= 0
+        ? '${device.batteryPercent}%${device.batteryCharging ? '⚡' : ''}'
+        : 'N/A';
+
+    return Row(
+      children: [
+        Expanded(
+          child: _SummaryPill(
+            icon: Icons.memory_rounded,
+            label: 'RAM Used',
+            value: ramPct,
+            accent: const Color(0xFF3584E4),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _SummaryPill(
+            icon: Icons.storage_rounded,
+            label: 'Free Space',
+            value: storageFree,
+            accent: const Color(0xFF2EC27E),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _SummaryPill(
+            icon: Icons.battery_std_rounded,
+            label: 'Battery',
+            value: battery,
+            accent: const Color(0xFFE66100),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SummaryPill extends StatelessWidget {
+  const _SummaryPill({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.accent,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: accent),
+          const SizedBox(height: 8),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+          ),
+          const SizedBox(height: 1),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ResourceCard extends StatelessWidget {
   const _ResourceCard({
     required this.icon,
@@ -693,9 +795,13 @@ class _ResourceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Card(
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(24),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -706,7 +812,7 @@ class _ResourceCard extends StatelessWidget {
                   height: 40,
                   decoration: BoxDecoration(
                     color: scheme.primaryContainer.withValues(alpha: 0.7),
-                    borderRadius: BorderRadius.circular(12),
+                    shape: BoxShape.circle,
                   ),
                   child: Icon(icon, color: scheme.onPrimaryContainer, size: 20),
                 ),
@@ -878,17 +984,23 @@ class _PressureBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
+        color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 5),
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 6),
           Text(
             label,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
@@ -912,20 +1024,21 @@ class _Tag extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
+        color: scheme.surface.withValues(alpha: 0.65),
         borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: scheme.onSurfaceVariant),
+          Icon(icon, size: 13, color: scheme.onSurfaceVariant),
           const SizedBox(width: 5),
           Text(
             text,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
                   color: scheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w500,
                 ),
           ),
         ],

@@ -47,10 +47,10 @@ class SettingsScreen extends StatelessWidget {
                     ],
                   ),
                   Slider(
-                    value: config.scalePercent.toDouble(),
-                    min: 125,
+                    value: config.scalePercent.toDouble().clamp(100.0, 300.0),
+                    min: 100,
                     max: 300,
-                    divisions: 7,
+                    divisions: 8,
                     label: '${config.scalePercent}%',
                     onChanged: (value) {
                       controller.updateDisplayConfig(

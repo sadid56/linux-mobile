@@ -34,7 +34,8 @@ enum GpuMode {
 
 enum DesktopEnvironment {
   xfce4('xfce4', 'XFCE4'),
-  kde('kde', 'KDE'),
+  kde('kde', 'KDE Plasma'),
+  gnome('gnome', 'GNOME'),
   openbox('openbox', 'Minimal');
 
   const DesktopEnvironment(this.code, this.label);
@@ -51,7 +52,7 @@ enum DesktopEnvironment {
 
 class DisplayConfig {
   const DisplayConfig({
-    this.scalePercent = 200,
+    this.scalePercent = 100,
     this.touchMode = TouchInputMode.directTouch,
     this.gpuMode = GpuMode.auto,
     this.desktopEnvironment = DesktopEnvironment.xfce4,
